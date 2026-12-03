@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# bash tests/gate.test.sh — checks that bin/gate.sh prints ok, wait or refuse for each situation.
+# GitHub is replaced by a fake gh (tests/fake-gh.py); the responses are set up per case below.
+set -u
+here=$(cd "$(dirname "$0")" && pwd -P)
+gate=$here/../bin/gate.sh
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"; printf '#!/bin/sh\nexec python3 "%s/fake-gh.py" "$@"\n' "$here" >"$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+PATH="$tmp/bin:$PATH"
+unset AUTOSHIP_MERGE_MARKER AUTOSHIP_REVIEW_CHECK AUTOSHIP_REVIEW_BOT AUTOSHIP_HOLD_LABEL
+fail=0
+R=repos__o__app
+H=abc1234567
+
+# A pull request that may be merged
+base() {
+  export FAKE_GH=$tmp/$1; rm -rf "$FAKE_GH"; mkdir -p "$FAKE_GH"; cd "$FAKE_GH"
+  echo '{"state":"open","draft":false,"head":{"sha":"'$H'"},"base":{"ref":"main"},"labels":[]}' >${R}__pulls__7.json
+  printf '# app\n\n- autoship-merge: allow\n' >${R}__contents__AGENTS.md.raw
+  echo '[{"filename":"src/a.js"},{"filename":"README.md"}]' >${R}__pulls__7__files.json
+  echo '[{"type":"file","path":".github/workflows/ci.yml"},{"type":"file","path":".github/workflows/claude-code-review.yml"}]' >${R}__contents__.github__workflows.json
+  echo 'run: test' >${R}__contents__.github__workflows__ci.yml.raw
+  echo "prompt: '/code-review medium --comment 7'" >${R}__contents__.github__workflows__claude-code-review.yml.raw
+  echo '{"total_count":2,"check_runs":[{"name":"test","status":"completed","conclusion":"success","started_at":"2026-12-02T10:00:00Z"},{"name":"claude-review","status":"completed","conclusion":"success","started_at":"2026-12-02T10:00:05Z"}]}' >${R}__commits__${H}__check-runs.json
+  echo '{"state":"pending","total_count":0}' >${R}__commits__${H}__status.json
+  echo '{"commit":{"message":"fix\n\n[skip test]"}}' >${R}__commits__${H}.json # [skip test] only skips tests in some repos; it does not stop the gate
+  echo '[{"user":{"login":"claude[bot]"},"in_reply_to_id":null,"original_commit_id":"old0000","body":"Important: on an older commit"},{"user":{"login":"claude[bot]"},"in_reply_to_id":null,"original_commit_id":"'$H'","body":"Nit: minor"}]' >${R}__pulls__7__comments.json
+  echo '[{"user":{"login":"claude[bot]"},"created_at":"2026-12-02T09:00:00Z","body":"**Important** summary of an earlier review"}]' >${R}__issues__7__comments.json
+}
+json() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); exec(sys.argv[2]); json.dump(d,open(p,"w"))' "$@"; }
+
+is() { # <name> <expected exit code> <expected start of output>
+  local out rc=0
+  out=$(bash "$gate" o/app 7 2>/dev/null) || rc=$?
+  if [ "$rc" = "$2" ] && [[ $out == "$3"* ]]; then echo "ok   $1"
+  else echo "FAIL $1 -> exit $rc, output: $out"; fail=1; fi
+}
+
+base ok;          is "ok when everything is in place (Important on older commits and Nit do not count)" 0 "ok:"
+base noallow;     printf '# app\nautoship-merge: deny\n' >${R}__contents__AGENTS.md.raw; is "refuse when AGENTS.md does not allow merging" 1 "refuse: AGENTS.md"
+base noagents;    rm ${R}__contents__AGENTS.md.raw; is "refuse when there is no AGENTS.md" 1 "refuse: AGENTS.md"
+base marker;      printf '# app\n- merge: yes\n' >${R}__contents__AGENTS.md.raw; out=$(AUTOSHIP_MERGE_MARKER='^- merge: yes$' bash "$gate" o/app 7 2>/dev/null)
+[[ $out == ok:* ]] && echo "ok   AUTOSHIP_MERGE_MARKER changes the line to look for" || { echo "FAIL AUTOSHIP_MERGE_MARKER -> $out"; fail=1; }
+base prot1;       echo '[{"filename":"docs/REVIEW.md"}]' >${R}__pulls__7__files.json; is "REVIEW.md in a subfolder is protected" 1 "refuse: it changes files"
+base prot2;       echo '[{"filename":"x.js","previous_filename":".claude/settings.json"}]' >${R}__pulls__7__files.json; is "renaming a protected file is protected" 1 "refuse: it changes files"
+base prot3;       echo '[{"filename":".github/workflows/ci.yml"}]' >${R}__pulls__7__files.json; is "workflows are protected" 1 "refuse: it changes files"
+base notprot;     echo '[{"filename":".github/scripts/test.sh"},{"filename":"src/CLAUDE.mdx"}]' >${R}__pulls__7__files.json; is "other .github files and similar names are not protected" 0 "ok:"
+base hold;        json ${R}__pulls__7.json 'd["labels"].append({"name":"needs-you"})'; is "refuse with the hold label" 1 "refuse: the pull request has the needs-you label"
+base holdlabel;   json ${R}__pulls__7.json 'd["labels"].append({"name":"blocked"})'; out=$(AUTOSHIP_HOLD_LABEL=blocked bash "$gate" o/app 7 2>/dev/null)
+[[ $out == "refuse: the pull request has the blocked label"* ]] && echo "ok   AUTOSHIP_HOLD_LABEL changes the hold label" || { echo "FAIL AUTOSHIP_HOLD_LABEL -> $out"; fail=1; }
+base draft;       json ${R}__pulls__7.json 'd["draft"]=True'; is "refuse a draft" 1 "refuse: the pull request is a draft"
+base closed;      json ${R}__pulls__7.json 'd["state"]="closed"'; is "refuse a closed pull request" 1 "refuse: the pull request is not open"
+base noreview;    rm ${R}__contents__.github__workflows__claude-code-review.yml.raw; json ${R}__contents__.github__workflows.json 'd.pop()'; is "refuse without a review workflow" 1 "refuse: there is no review workflow"
+base nowf;        rm ${R}__contents__.github__workflows.json; is "refuse without a workflows folder" 1 "refuse: there is no review workflow"
+base pending;     json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(status="in_progress",conclusion=None)'; is "wait while checks run" 2 "wait: checks are still running"
+base reviewwait;  json ${R}__commits__${H}__check-runs.json 'd["check_runs"].pop()'; is "wait until the review has run" 2 "wait: the review"
+base reviewskip;  json ${R}__commits__${H}__check-runs.json 'd["check_runs"][1].update(conclusion="skipped")'; is "refuse when the review was skipped" 1 "refuse: the review"
+base cifail;      json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(conclusion="failure")'; is "refuse when a check failed" 1 "refuse: checks failed"
+base status;      echo '{"state":"failure","total_count":1}' >${R}__commits__${H}__status.json; is "refuse when the commit status is failure" 1 "refuse: the commit status"
+base statuswait;  echo '{"state":"pending","total_count":1}' >${R}__commits__${H}__status.json; is "wait when the commit status is pending" 2 "wait: the commit status"
+base important;   json ${R}__pulls__7__comments.json 'd.append({"user":{"login":"claude[bot]"},"in_reply_to_id":None,"original_commit_id":"'$H'","body":"Important: breaks\ndetails"})'; is "refuse with an Important finding on the latest commit" 1 "refuse: the review of the latest commit"
+base reply;       json ${R}__pulls__7__comments.json 'd.append({"user":{"login":"claude[bot]"},"in_reply_to_id":5,"original_commit_id":"'$H'","body":"Important: inside a reply"})'; is "Important inside a reply does not count" 0 "ok:"
+base human;       json ${R}__pulls__7__comments.json 'd.append({"user":{"login":"o"},"in_reply_to_id":None,"original_commit_id":"'$H'","body":"Important: from a person"})'; is "findings by people do not count (the steward reads them)" 0 "ok:"
+base summary;     json ${R}__issues__7__comments.json 'd.append({"user":{"login":"claude[bot]"},"created_at":"2026-12-02T10:01:00Z","body":"Review summary\n**Important**: breaks"})'; is "Important in a summary posted after the review started counts" 1 "refuse: the review of the latest commit"
+base own;         json ${R}__issues__7__comments.json 'd.append({"user":{"login":"claude[bot]"},"created_at":"2026-12-02T10:01:00Z","body":"**[Steward]** fixed\nImportant was right"}); d.append({"user":{"login":"claude[bot]"},"created_at":"2026-12-02T10:02:00Z","body":"**Claude finished @o\x27s task**\nImportant: talk"})'; is "Important in autoship's own comments does not count" 0 "ok:"
+base skipci;      echo '{"commit":{"message":"fix\n\n[Skip CI]"}}' >${R}__commits__${H}.json; is "refuse right away with a [skip ci] style marker" 1 "refuse: the latest commit abc1234 has a [skip ci]"
+base apierr;      rm ${R}__pulls__7__files.json; is "exit 3 when GitHub cannot be reached" 3 ""
+exit $fail

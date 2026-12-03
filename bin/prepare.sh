@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Prepares one autoship job before Claude runs. Called from the repository's workflow (see examples/autoship.yml),
+# from the repository's working folder, with this repository cloned at .autoship/.
+#
+# Usage:
+#   bin/prepare.sh build   <issue number>   build job (an issue got the go label)
+#   bin/prepare.sh steward <branch>         steward job (a review or test workflow finished on a branch)
+# Needs GH_TOKEN (the workflow's GITHUB_TOKEN) and GITHUB_REPOSITORY. Writes to $GITHUB_OUTPUT:
+#   run=1         Claude should run (otherwise the job ends here)
+#   prompt        the prompt for Claude
+#   claude_args   the arguments for Claude Code (model and allowed tools)
+#   pr, result, head   (steward) the pull request, the gate's line, the commit the gate checked
+#
+# Settings (environment variables; defaults in brackets):
+#   AUTOSHIP_MODEL         model for Claude [opus]
+#   AUTOSHIP_LABEL         go label [claude]
+#   AUTOSHIP_HOLD_LABEL    label that means "waiting for a person" [needs-you]
+#   AUTOSHIP_NOTIFY        who to mention when autoship stops [the repository owner]
+#   AUTOSHIP_RELATED_TOKEN read token used to clone the repositories listed in .github/related-repos into ~/repos/<name> [none]
+#   plus the gate's settings (bin/gate.sh)
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd -P)
+mode=${1:?usage: prepare.sh build|steward <issue number|branch>}
+arg=${2:?usage: prepare.sh build|steward <issue number|branch>}
+repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
+out=${GITHUB_OUTPUT:-/dev/stdout}
+model=${AUTOSHIP_MODEL:-opus}
+label=${AUTOSHIP_LABEL:-claude}
+hold=${AUTOSHIP_HOLD_LABEL:-needs-you}
+notify=${AUTOSHIP_NOTIFY:-${repo%%/*}}
+
+put() { # <key> <value> (value may span lines)
+  local d="EOF_$RANDOM$RANDOM"
+  printf '%s<<%s\n%s\n%s\n' "$1" "$d" "$2" "$d" >>"$out"
+}
+
+# Fill {{NAME}} placeholders in a prompt file
+render() { # <file> NAME=value…
+  local text
+  text=$(<"$1"); shift
+  local kv
+  for kv in "$@"; do text=${text//"{{${kv%%=*}}}"/"${kv#*=}"}; done
+  printf '%s' "$text"
+}
+
+# Commits by Claude, and files that must never be committed
+setup_workspace() {
+  git config --global user.name 'claude[bot]'
+  git config --global user.email '209825114+claude[bot]@users.noreply.github.com'
+  printf '%s\n' .autoship/ .autoship-body.md >>"$(git rev-parse --git-dir)/info/exclude"
+}
+
+common_tools='Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh api:*),Bash(gh run list:*),Bash(gh run view:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(bash .github/scripts/*),Bash(.github/scripts/*),Bash(bash .autoship/bin/next.sh:*),Edit,Write,Read,Glob,Grep'
+
+build() {
+  local issue=$1 busy dep
+  busy=$(gh api "repos/$repo/pulls?state=open&per_page=100" --jq "[.[] | select((.head.ref | startswith(\"claude/\")) and ([.labels[].name] | index(\"$hold\") | not))] | length")
+  if [ "$busy" -gt 0 ]; then echo "A pull request is still in progress; bin/next.sh starts this issue later."; return 0; fi
+  setup_workspace
+  if [ -n "${AUTOSHIP_RELATED_TOKEN:-}" ] && [ -f .github/related-repos ]; then
+    mkdir -p ~/repos
+    for dep in $(grep -vE '^\s*(#|$)' .github/related-repos); do
+      [ -d ~/repos/"${dep#*/}" ] && continue
+      git clone -q --depth 1 "https://x-access-token:${AUTOSHIP_RELATED_TOKEN}@github.com/$dep.git" ~/repos/"${dep#*/}" || { echo "could not clone $dep"; continue; }
+      git -C ~/repos/"${dep#*/}" remote set-url origin "https://github.com/$dep.git"
+    done
+  fi
+  echo run=1 >>"$out"
+  put prompt "$(render "$here/prompts/build.md" ISSUE="$issue" REPO="$repo" NOTIFY="$notify" LABEL="$label" HOLD_LABEL="$hold")"
+  put claude_args "--model $model --allowedTools \"Bash(gh pr create:*),$common_tools\""
+}
+
+steward() {
+  local branch=$1 pr rc=0 gate line head
+  pr=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" --jq '.[0].number // empty')
+  [ -n "$pr" ] || { echo "No open pull request for $branch (already merged or closed)."; return 0; }
+  gate=$(bash "$here/bin/gate.sh" "$repo" "$pr" 2>&1) || rc=$?
+  echo "$gate"
+  line=$(grep -E '^(ok|wait|refuse|error):' <<<"$gate" | tail -n1)
+  [ -n "$line" ] || line="error: the gate printed no result (exit code $rc)"
+  head=$(gh api "repos/$repo/pulls/$pr" --jq .head.sha)
+  { echo "pr=$pr"; echo "head=$head"; } >>"$out"
+  put result "$line"
+  [[ $line != wait:* ]] || { echo "Waiting; this job starts again when the next review or test finishes."; return 0; }
+  setup_workspace
+  echo run=1 >>"$out"
+  put prompt "$(render "$here/prompts/steward.md" PR="$pr" REPO="$repo" RESULT="$line" HEAD="$head" NOTIFY="$notify" LABEL="$label" HOLD_LABEL="$hold" REVIEW_BOT="${AUTOSHIP_REVIEW_BOT:-claude[bot]}")"
+  put claude_args "--model $model --allowedTools \"Bash(gh pr merge:*),Bash(gh pr edit:*),Bash(gh pr comment:*),Bash(gh run rerun:*),$common_tools\""
+}
+
+case $mode in
+  build) build "$arg" ;;
+  steward) steward "$arg" ;;
+  *) echo "usage: prepare.sh build|steward <issue number|branch>" >&2; exit 64 ;;
+esac

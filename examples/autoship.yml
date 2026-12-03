@@ -1,0 +1,110 @@
+# autoship: add the go label (claude) to an issue, and Claude implements it, opens a pull request, takes care of the review
+# and the tests, merges when the gate allows it, and reports on the issue. Everything is posted as claude[bot].
+# Copy this file to .github/workflows/autoship.yml and adjust the lines marked "EDIT". The instructions and scripts are
+# fetched from dzfl/skill-autoship on every run, so improvements there reach every repository without changing this file.
+# Claude's token (claude[bot]) is only issued for a workflow whose content matches the default branch.
+name: autoship
+
+on:
+  issues:
+    types: [labeled]
+  workflow_run:
+    workflows: [Review, Test] # EDIT: the names of your review workflow (runs /code-review) and test workflow
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read # find the pull request of a branch
+  issues: read
+  checks: read # the gate reads check results (Claude's token cannot, so the gate runs outside Claude)
+  statuses: read
+  id-token: write # get Claude's token
+  actions: read
+
+env:
+  AUTOSHIP_REPO: https://github.com/dzfl/skill-autoship
+  AUTOSHIP_REF: main # or pin a tag
+  # AUTOSHIP_MERGE_MARKER: '^(- )?autoship-merge: allow[[:space:]]*$' # the line in AGENTS.md that allows automatic merging
+  # AUTOSHIP_REVIEW_CHECK: claude-review                               # the name of the review job
+  # AUTOSHIP_NOTIFY: your-login                                         # who to mention when autoship stops (default: the repository owner)
+
+jobs:
+  # Build: an issue got the go label. Implement it and open a pull request.
+  build:
+    if: github.event_name == 'issues' && github.event.label.name == 'claude' && !github.event.issue.pull_request
+    runs-on: [self-hosted] # EDIT: a self-hosted runner is recommended (long jobs; no hosted minutes used)
+    timeout-minutes: 60
+    concurrency:
+      group: autoship-build-${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch autoship
+        run: git clone -q --depth 1 --branch "$AUTOSHIP_REF" "$AUTOSHIP_REPO" .autoship
+      - name: Prepare
+        id: prep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOSHIP_RELATED_TOKEN: ${{ secrets.DEPS_READ_TOKEN }} # optional: read token for .github/related-repos
+          ISSUE: ${{ github.event.issue.number }}
+        run: bash .autoship/bin/prepare.sh build "$ISSUE"
+      - uses: actions/setup-node@v4
+        if: steps.prep.outputs.run == '1' && hashFiles('.node-version') != ''
+        with:
+          node-version-file: .node-version
+      - name: Build
+        if: steps.prep.outputs.run == '1'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          bot_id: 209825114 # claude[bot]. The action's default (41898282) is github-actions[bot], which would become the commit author
+          label_trigger: claude
+          track_progress: true # show progress in one comment on the issue
+          allowed_bots: claude[bot] # bin/next.sh re-adds the label with Claude's token
+          additional_permissions: |
+            actions: read
+          prompt: ${{ steps.prep.outputs.prompt }}
+          claude_args: ${{ steps.prep.outputs.claude_args }}
+      - name: Show denied tool calls
+        if: always() && steps.prep.outputs.run == '1'
+        run: bash .autoship/bin/denials.sh
+
+  # Steward: a review or test workflow finished on a branch opened by autoship. Run the gate, then merge, fix or stop.
+  steward:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'claude/')
+    runs-on: [self-hosted] # EDIT: same as above
+    timeout-minutes: 60
+    concurrency:
+      group: autoship-pr-${{ github.event.workflow_run.head_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_branch }}
+      - name: Fetch autoship
+        run: git clone -q --depth 1 --branch "$AUTOSHIP_REF" "$AUTOSHIP_REPO" .autoship
+      - name: Prepare (runs the gate)
+        id: prep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: bash .autoship/bin/prepare.sh steward "$BRANCH"
+      - uses: actions/setup-node@v4
+        if: steps.prep.outputs.run == '1' && hashFiles('.node-version') != ''
+        with:
+          node-version-file: .node-version
+      - name: Steward
+        if: steps.prep.outputs.run == '1'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          bot_id: 209825114
+          allowed_bots: claude[bot] # this job is started by reviews of pull requests that claude[bot] opened
+          additional_permissions: |
+            actions: read
+          prompt: ${{ steps.prep.outputs.prompt }}
+          claude_args: ${{ steps.prep.outputs.claude_args }}
+      - name: Show denied tool calls
+        if: always() && steps.prep.outputs.run == '1'
+        run: bash .autoship/bin/denials.sh

@@ -1,0 +1,38 @@
+# Review (used by autoship). On every pull request push, the built-in /code-review reviews the diff and posts findings on the
+# pull request lines. Its yardstick is REVIEW.md on the default branch. The autoship gate looks at this job (named claude-review)
+# and at Important findings on the latest commit. If you rename the job, set AUTOSHIP_REVIEW_CHECK in autoship.yml.
+# Copy this file to .github/workflows/review.yml. Its name ("Review") must be listed in autoship.yml's workflow_run.
+name: Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: read
+  id-token: write
+
+jobs:
+  claude-review:
+    if: github.event.pull_request.draft == false
+    runs-on: [self-hosted] # EDIT
+    timeout-minutes: 15
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true # a newer push replaces an older review
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # /code-review reads REVIEW.md from the default branch, which needs origin's default branch to be known
+      - name: Record the default branch
+        run: git remote set-head origin --auto
+      - name: Review
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: claude[bot] # also review pull requests and pushes made by autoship
+          prompt: '/code-review medium --comment ${{ github.event.pull_request.number }}'
+          claude_args: '--model opus --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh api:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git cat-file:*),Bash(git ls-tree:*),Bash(git rev-parse:*),Bash(git symbolic-ref:*)"'
