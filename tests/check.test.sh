@@ -61,7 +61,7 @@ base r-skipped; is "report: nothing for skipped" 0 "check: the build job ended w
 
 # report steward: comment on the issue, hold the pull request, take the issue out of the queue
 base rs-fail;   is "report steward: tells a person when the job failed" 0 "check: told @o on #5 and added the needs-you label to #7" report steward x failure
-wrote "report steward: comments on the issue, mentioning the owner" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @o The steward job for pull request #7 ended with `failure`: https://github.com/o/app/actions/runs/100$'
+wrote "report steward: comments on the issue, mentioning the owner" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @o The steward job for pull request #7 failed: https://github.com/o/app/actions/runs/100$'
 wrote "report steward: adds the hold label to the pull request" '^POST repos/o/app/issues/7/labels labels\[\]=needs-you$'
 wrote "report steward: removes the go label from the issue" '^DELETE repos/o/app/issues/5/labels/claude$'
 base rs-nolink; json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]=None'; is "report steward: comments on the pull request when it names no issue" 0 "check: told @o on #7" report steward x failure
@@ -75,13 +75,14 @@ wrote "report: AUTOSHIP_LABEL is removed" '^DELETE repos/o/app/issues/5/labels/g
 
 # report: a cancelled job that a newer run replaced is left to that run
 base rc-alone;  is "report: tells a person when a job was cancelled and no other run is going" 0 "check: told @o" report steward x cancelled
+wrote "report: a cancelled job is described as cancelled or timed out" '@o The steward job for pull request #7 was cancelled or timed out: '
 base rc-newer;  json ${R}__actions__runs.json 'd["workflow_runs"].append({"id":101,"event":"workflow_run","name":"autoship","status":"queued"})'; is "report: leaves a cancelled job to a newer run of this workflow" 0 "check: the steward job was cancelled and run 101" report steward x cancelled; wrote "report: cancelled with a newer run writes nothing" ""
 base rc-other;  json ${R}__actions__runs.json 'd["workflow_runs"].append({"id":101,"event":"pull_request","name":"Review","status":"in_progress"})'; is "report: runs of other workflows do not count" 0 "check: told @o" report steward x cancelled
 base rf-newer;  json ${R}__actions__runs.json 'd["workflow_runs"].append({"id":101,"event":"workflow_run","name":"autoship","status":"queued"})'; is "report: a failed job is told even when a newer run is going" 0 "check: told @o" report steward x failure
 
 # report build: comment on the issue, hold it, take it out of the queue
 base rb-fail;   GITHUB_EVENT_NAME=issues is "report build: tells a person when the job failed" 0 "check: told @o on #5 and added the needs-you label to #5" report build 5 failure
-wrote "report build: comments on the issue" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @o The build job for this issue ended with `failure` before opening a pull request'
+wrote "report build: comments on the issue" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @o The build job for this issue failed before opening a pull request'
 wrote "report build: adds the hold label and removes the go label" '^POST repos/o/app/issues/5/labels labels\[\]=needs-you$'; grep -q '^DELETE repos/o/app/issues/5/labels/claude$' log || { echo "FAIL report build: go label not removed"; fail=1; }
 base rb-pr;     echo "$open_pr" >${R}__pulls@state=open.json; is "report build: nothing when a pull request is open (autoship goes on from there)" 0 "check: issue #5 is closed, waiting" report build 5 failure; wrote "report build: with a pull request writes nothing" ""
 base rb-apierr; rm ${R}__issues__5.json; is "report build: exit 3 when GitHub cannot be reached" 3 "" report build 5 failure

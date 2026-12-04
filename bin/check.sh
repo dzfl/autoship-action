@@ -89,10 +89,11 @@ tell() { # <number to comment on> <number to hold> <issue or ""> <text>
 }
 
 report() {
-  local result=${1:?$usage} rc=0 runs id ev name info pr labels issue
+  local result=${1:?$usage} how rc=0 runs id ev name info pr labels issue
   local url="${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-}"
   case $result in
-    failure | cancelled) ;;
+    failure) how="failed" ;;
+    cancelled) how="was cancelled or timed out" ;; # a job that runs out of time ends as cancelled
     *) echo "check: the $mode job ended with $result; nothing to do"; return 0 ;;
   esac
   # A cancelled job is often one that a newer run of this workflow replaced (same concurrency group). That run goes on.
@@ -109,7 +110,7 @@ report() {
       build_moved "$arg" || rc=$?
       [ "$rc" -ne 3 ] || return 3
       [ "$rc" -ne 0 ] || { echo "check: issue #$arg is closed, waiting for a person, or has a pull request; nothing to do"; return 0; }
-      tell "$arg" "$arg" "$arg" "The build job for this issue ended with \`$result\` before opening a pull request: $url
+      tell "$arg" "$arg" "$arg" "The build job for this issue $how before opening a pull request: $url
 
 To try again, add the \`$go\` label to this issue again."
       ;;
@@ -118,7 +119,7 @@ To try again, add the \`$go\` label to this issue again."
       [ -n "$info" ] || { echo "check: no open pull request for $arg (already merged or closed); nothing to do"; return 0; }
       { read -r pr; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
       ! has "$labels" "$hold" || { echo "check: pull request #$pr is already waiting for a person; nothing to do"; return 0; }
-      tell "${issue:-$pr}" "$pr" "$issue" "The steward job for pull request #$pr ended with \`$result\`: $url
+      tell "${issue:-$pr}" "$pr" "$issue" "The steward job for pull request #$pr $how: $url
 
 Nothing more happens to the pull request on its own, so it now has the \`$hold\` label. If it looks fine, merge it on GitHub. To let autoship try again, remove the \`$hold\` label and re-run the failed job. Otherwise close it, write what to change on the issue, and add the \`$go\` label to the issue again."
       ;;
