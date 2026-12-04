@@ -151,4 +151,14 @@ if AUTOSHIP_LABEL='ship it' AUTOSHIP_HOLD_LABEL='needs input' bash "$here/../bin
    grep -Fxq 'POST repos/o/app/issues/5/labels labels[]=ship it' log; then
   echo "ok   queue uses configured labels and skips only the issue owned by the open PR or on hold"
 else echo "FAIL custom queue labels or issue footer"; fail=1; fi
+base queue-busy
+echo '[{"head":{"ref":"claude/task"},"labels":[],"body":"Closes #12"},{"head":{"ref":"claude/held"},"labels":[{"name":"needs-you"}],"body":"Closes #5"}]' >${R}__pulls@state=open.json
+out=$(bash "$here/../bin/next.sh" o/app 2>&1); [ "$out" = "next: a pull request is still in progress" ] && echo "ok   queue: starts nothing while a pull request is in progress" || { echo "FAIL queue busy -> $out"; fail=1; }
+wrote "queue: in progress writes nothing" ""
+base queue-idle
+echo '[{"head":{"ref":"claude/held"},"labels":[{"name":"needs-you"}],"body":"Closes #5"},{"head":{"ref":"other"},"labels":[],"body":"Closes #9"}]' >${R}__pulls@state=open.json
+echo '[{"number":5,"labels":[{"name":"claude"}]},{"number":9,"labels":[{"name":"claude"}]}]' >"${R}__issues@state=open&labels=claude&sort=created&direction=asc.json"
+out=$(bash "$here/../bin/next.sh" o/app 2>&1); [ "$out" = "next: started #9" ] && echo "ok   queue: skips the issue of a held pull request and starts the next one" || { echo "FAIL queue idle -> $out"; fail=1; }
+echo '[]' >${R}__pulls@state=open.json; echo '[]' >"${R}__issues@state=open&labels=claude&sort=created&direction=asc.json"
+out=$(bash "$here/../bin/next.sh" o/app 2>&1); [ "$out" = "next: nothing to start" ] && echo "ok   queue: nothing to start without pull requests and issues" || { echo "FAIL queue empty -> $out"; fail=1; }
 exit $fail

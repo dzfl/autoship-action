@@ -18,15 +18,15 @@ footer=$(cat "$here/issue-footer.jq")
 encoded_go=$(urlencode "$go")
 export AUTOSHIP_HOLD_LABEL=$hold # read by the jq filters below as env.AUTOSHIP_HOLD_LABEL
 
-# Still working on a pull request? Then do not start another.
-busy=$(gh api "repos/$repo/pulls?state=open&per_page=100" --jq '[.[] | select((.head.ref | startswith("claude/")) and ([.labels[].name] | index(env.AUTOSHIP_HOLD_LABEL) | not))] | length')
+# Open autoship pull requests: first how many are still in progress (no hold label), then the issue of each one
+prs=$(gh api "repos/$repo/pulls?state=open&per_page=100" --jq "$footer "'[.[] | select(.head.ref | startswith("claude/"))] | ([.[] | select([.labels[].name] | index(env.AUTOSHIP_HOLD_LABEL) | not)] | length), (.[] | issue_footer)')
+{ read -r busy; waiting=$(cat); } <<<"$prs"
 [ "$busy" -eq 0 ] || { echo "next: a pull request is still in progress"; exit 0; }
 
-# Oldest issue that is not waiting on a pull request ("Closes #n" in an open autoship pull request)
-prs=$(gh api "repos/$repo/pulls?state=open&per_page=100" --jq "$footer "'.[] | select(.head.ref | startswith("claude/")) | issue_footer')
+# Oldest issue that is not waiting on a pull request (one that is on hold)
 candidates=$(gh api "repos/$repo/issues?state=open&labels=$encoded_go&sort=created&direction=asc&per_page=100" --jq '.[] | select(.pull_request | not) | select([.labels[].name] | index(env.AUTOSHIP_HOLD_LABEL) | not) | .number')
 for n in $candidates; do
-  grep -Fxq -- "$n" <<<"$prs" && continue
+  grep -Fxq -- "$n" <<<"$waiting" && continue
   gh api -X DELETE "repos/$repo/issues/$n/labels/$encoded_go" --silent
   gh api -X POST "repos/$repo/issues/$n/labels" -f "labels[]=$go" --silent
   echo "next: started #$n"; exit 0
