@@ -104,7 +104,9 @@ wrote "report steward: no issue, so no go label is removed" '^POST repos/o/app/i
 base rs-hold;   json "${R}__pulls@state=open&head=o:x.json" 'd[0]["labels"]=[{"name":"needs-you"}]'; is "report steward: nothing when already waiting for a person" 0 "check: pull request #7 is already waiting" report steward x failure; wrote "report steward: on hold writes nothing" ""
 base rs-gone;   echo '[]' >"${R}__pulls@state=open&head=o:x.json"; is "report steward: nothing when the branch has no pull request" 0 "check: no pull request for x" report steward x failure; wrote "report steward: no pull request writes nothing" ""
 base rs-merged; mv "${R}__pulls@state=open&head=o:x.json" "${R}__pulls@state=closed&head=o:x&sort=updated&direction=desc.json"; echo '[]' >"${R}__pulls@state=open&head=o:x.json"
-is "report steward: tells a person when the job stopped after the merge" 0 "check: told @o on #5" report steward x failure
+is "report steward: nothing when the job started after the merge and stopped before the gate" 0 "check: the steward job stopped before the gate ran" report steward x failure
+wrote "report steward: a job that started after the merge writes nothing" ""
+CHECKED_HEAD=$H is "report steward: tells a person when the job stopped after the merge" 0 "check: told @o on #5" report steward x failure
 wrote "report steward: after the merge, says what may be missing" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @o The steward job for pull request #7 failed after the pull request was merged or closed: '
 [ "$(wc -l <log)" -eq 3 ] && ! grep -Eq '^(DELETE|POST repos/o/app/issues/[0-9]+/labels)' log && echo "ok   report steward: after the merge, no label is changed" || { echo "FAIL report steward: after the merge changed labels -> $(cat log)"; fail=1; }
 base rs-notify; out=$(AUTOSHIP_NOTIFY=someone AUTOSHIP_HOLD_LABEL=blocked AUTOSHIP_LABEL=go bash "$check" report steward x failure 2>/dev/null)

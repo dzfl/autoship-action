@@ -71,7 +71,7 @@ Claude のトークン（`claude[bot]`）は、内容が既定のブランチと
 | `job` | （必須） | `build`、`steward`、`check` のどれか |
 | `claude_code_oauth_token` | （`build` と `steward` で必須） | Claude Code の OAuth トークン |
 | `result` | なし | `check` だけ: build か steward のジョブの結果（`needs.<job>.result`） |
-| `checked_head` | なし | `check` だけ: 見本のワークフローのとおり、steward のジョブの出力 `checked_head` を渡します。出力が無く、PR の先頭がきっかけのコミットと違うとき、check はコメントだけをします。 |
+| `checked_head` | なし | `check` だけ: 見本のワークフローのとおり、steward のジョブの出力 `checked_head` を渡します。出力が無く、PR の先頭がきっかけのコミットと違うとき、check はコメントだけをします。出力が無く、PR がすでにマージされているか閉じられているときは、何も書きません（そのジョブはゲートの前で止まっています）。 |
 | `model` | `opus` | Claude のモデル |
 | `merge_marker` | `^(- )?autoship-merge: allow[[:space:]]*$` | 自動マージを許す `AGENTS.md` の行 |
 | `review_check` | `claude-review` | レビューのジョブの名前 |

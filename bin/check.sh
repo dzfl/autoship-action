@@ -13,8 +13,10 @@
 #       For failure and cancelled (a timeout is one of them): comments on the issue (mentioning AUTOSHIP_NOTIFY), adds the
 #       hold label and removes the go label. Nothing happens when the issue or pull request is already waiting for a
 #       person, when build left a pull request, when the pull request has moved to a newer commit, or when the job was
-#       cancelled before it started. When steward stopped after the pull request was merged
-#       or closed, it only comments. Its token needs issues: write, pull-requests: write and actions: read.
+#       cancelled before it started. When steward stopped after the pull request was merged or closed, it only comments,
+#       and only if the job had reached the gate (CHECKED_HEAD is set): a job that starts after the merge fails at
+#       checkout because the branch is gone, and has done nothing. Its token needs issues: write, pull-requests: write
+#       and actions: read.
 # Exit codes: 0 = fine or reported, 1 = verify found that nothing moved, 3 = GitHub could not be reached.
 #
 # Needs GH_TOKEN and GITHUB_REPOSITORY. report also needs GITHUB_RUN_ID and, for steward, EVENT_HEAD (the head SHA of
@@ -130,6 +132,8 @@ To try again, add the \`$go\` label to this issue again."
         info=$(api "repos/$repo/pulls?state=closed&head=${repo%%/*}:$arg&sort=updated&direction=desc" --jq "$fields") || return 3
         [ -n "$info" ] || { echo "check: no pull request for $arg; nothing to do"; return 0; }
         { read -r pr; read -r head; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
+        # Another steward job merged the pull request first; this one stopped before its gate ran, so nothing is missing.
+        [ -n "${CHECKED_HEAD:-}" ] || { echo "check: the steward job stopped before the gate ran and pull request #$pr is already merged or closed; nothing to do"; return 0; }
         tell "${issue:-$pr}" "" "" "The steward job for pull request #$pr $how after the pull request was merged or closed: $url
 
 The report on the issue and the start of the next labelled issue may be missing. To start a waiting issue, add the \`$go\` label to it again."
