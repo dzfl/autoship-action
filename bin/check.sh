@@ -10,9 +10,10 @@
 #   bin/check.sh report build   <issue number> <result of the build job>
 #   bin/check.sh report steward <branch>       <result of the steward job>
 #       A separate job that runs after build and steward (examples/autoship.yml). <result> is needs.<job>.result.
-#       For failure and cancelled (a timeout is one of them), unless the issue or pull request is already closed, merged
-#       or waiting for a person: comments on the issue (mentioning AUTOSHIP_NOTIFY), adds the hold label and removes
-#       the go label. Its token needs issues: write, pull-requests: write and actions: read.
+#       For failure and cancelled (a timeout is one of them): comments on the issue (mentioning AUTOSHIP_NOTIFY), adds the
+#       hold label and removes the go label. Nothing happens when the issue or pull request is already waiting for a
+#       person, or when build left a pull request. When steward stopped after the pull request was merged or closed, it
+#       only comments. Its token needs issues: write, pull-requests: write and actions: read.
 # Exit codes: 0 = fine or reported, 1 = verify found that nothing moved, 3 = GitHub could not be reached.
 #
 # Needs GH_TOKEN and GITHUB_REPOSITORY. Settings (environment variables; defaults in brackets):
@@ -68,7 +69,7 @@ verify() {
       steward) steward_moved "$arg" "${1:?$usage}" "${2:?$usage}" || rc=$? ;;
       *) echo "$usage" >&2; exit 64 ;;
     esac
-    [ "$rc" -eq 1 ] && [ "$try" -lt 3 ] || break
+    [ "$rc" -ne 0 ] && [ "$try" -lt 3 ] || break # look again: GitHub may lag, or be out of reach for a moment
     sleep "$wait"
   done
   [ "$rc" -ne 0 ] || return 0
@@ -81,8 +82,9 @@ verify() {
 }
 
 # Tell a person on <issue or pull request to comment on>, put <issue or pull request to hold> on hold, take <issue> out of the queue
-tell() { # <number to comment on> <number to hold> <issue or ""> <text>
+tell() { # <number to comment on> <number to hold or ""> <issue or ""> <text>
   api -X POST "repos/$repo/issues/$1/comments" -f "body=**[autoship]** @$notify $4" --silent || return 3
+  [ -n "$2" ] || { echo "check: told @$notify on #$1"; return 0; }
   api -X POST "repos/$repo/issues/$2/labels" -f "labels[]=$hold" --silent || return 3
   [ -z "$3" ] || gh api -X DELETE "repos/$repo/issues/$3/labels/$go" --silent 2>/dev/null || true # may already be off
   echo "check: told @$notify on #$1 and added the $hold label to #$2"
@@ -90,6 +92,7 @@ tell() { # <number to comment on> <number to hold> <issue or ""> <text>
 
 report() {
   local result=${1:?$usage} how rc=0 runs id ev name info pr labels issue
+  local fields='.[0] // empty | .number, ([.labels[].name] | join(",")), ((.body // "") | [match("(?i)closes #([0-9]+)").captures[0].string] | first // "")'
   local url="${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-}"
   case $result in
     failure) how="failed" ;;
@@ -115,8 +118,17 @@ report() {
 To try again, add the \`$go\` label to this issue again."
       ;;
     steward)
-      info=$(api "repos/$repo/pulls?state=open&head=${repo%%/*}:$arg" --jq '.[0] // empty | .number, ([.labels[].name] | join(",")), ((.body // "") | [match("(?i)closes #([0-9]+)").captures[0].string] | first // "")') || return 3
-      [ -n "$info" ] || { echo "check: no open pull request for $arg (already merged or closed); nothing to do"; return 0; }
+      info=$(api "repos/$repo/pulls?state=open&head=${repo%%/*}:$arg" --jq "$fields") || return 3
+      if [ -z "$info" ]; then
+        # The job stopped after the pull request was merged or closed: what comes after (the report, the next issue) may be missing
+        info=$(api "repos/$repo/pulls?state=closed&head=${repo%%/*}:$arg&sort=updated&direction=desc" --jq "$fields") || return 3
+        [ -n "$info" ] || { echo "check: no pull request for $arg; nothing to do"; return 0; }
+        { read -r pr; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
+        tell "${issue:-$pr}" "" "" "The steward job for pull request #$pr $how after the pull request was merged or closed: $url
+
+The report on the issue and the start of the next labelled issue may be missing. To start a waiting issue, add the \`$go\` label to it again."
+        return 0
+      fi
       { read -r pr; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
       ! has "$labels" "$hold" || { echo "check: pull request #$pr is already waiting for a person; nothing to do"; return 0; }
       tell "${issue:-$pr}" "$pr" "$issue" "The steward job for pull request #$pr $how: $url

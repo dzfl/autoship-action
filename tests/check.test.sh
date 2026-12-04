@@ -21,6 +21,7 @@ base() {
   echo '{"state":"open","head":{"sha":"'$H'"},"labels":[]}' >${R}__pulls__7.json
   echo '{"total_count":1,"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >${R}__commits__${H}__check-runs.json
   echo '[{"number":7,"labels":[],"body":"Summary\r\n\r\nCloses #5"}]' >"${R}__pulls@state=open&head=o:x.json"
+  echo '[]' >"${R}__pulls@state=closed&head=o:x&sort=updated&direction=desc.json"
   echo '{"workflow_runs":[{"id":100,"event":"workflow_run","name":"autoship","status":"in_progress"},{"id":90,"event":"workflow_run","name":"autoship","status":"completed"}]}' >${R}__actions__runs.json
 }
 json() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); exec(sys.argv[2]); json.dump(d,open(p,"w"))' "$@"; }
@@ -67,7 +68,11 @@ wrote "report steward: removes the go label from the issue" '^DELETE repos/o/app
 base rs-nolink; json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]=None'; is "report steward: comments on the pull request when it names no issue" 0 "check: told @o on #7" report steward x failure
 wrote "report steward: no issue, so no go label is removed" '^POST repos/o/app/issues/7/comments'; ! grep -q '^DELETE' log || { echo "FAIL report steward: removed a label without an issue"; fail=1; }
 base rs-hold;   json "${R}__pulls@state=open&head=o:x.json" 'd[0]["labels"]=[{"name":"needs-you"}]'; is "report steward: nothing when already waiting for a person" 0 "check: pull request #7 is already waiting" report steward x failure; wrote "report steward: on hold writes nothing" ""
-base rs-gone;   echo '[]' >"${R}__pulls@state=open&head=o:x.json"; is "report steward: nothing when the pull request is gone" 0 "check: no open pull request" report steward x failure; wrote "report steward: gone writes nothing" ""
+base rs-gone;   echo '[]' >"${R}__pulls@state=open&head=o:x.json"; is "report steward: nothing when the branch has no pull request" 0 "check: no pull request for x" report steward x failure; wrote "report steward: no pull request writes nothing" ""
+base rs-merged; mv "${R}__pulls@state=open&head=o:x.json" "${R}__pulls@state=closed&head=o:x&sort=updated&direction=desc.json"; echo '[]' >"${R}__pulls@state=open&head=o:x.json"
+is "report steward: tells a person when the job stopped after the merge" 0 "check: told @o on #5" report steward x failure
+wrote "report steward: after the merge, says what may be missing" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @o The steward job for pull request #7 failed after the pull request was merged or closed: '
+[ "$(wc -l <log)" -eq 3 ] && ! grep -Eq '^(DELETE|POST repos/o/app/issues/[0-9]+/labels)' log && echo "ok   report steward: after the merge, no label is changed" || { echo "FAIL report steward: after the merge changed labels -> $(cat log)"; fail=1; }
 base rs-notify; out=$(AUTOSHIP_NOTIFY=someone AUTOSHIP_HOLD_LABEL=blocked AUTOSHIP_LABEL=go bash "$check" report steward x failure 2>/dev/null)
 wrote "report: AUTOSHIP_NOTIFY is mentioned" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @someone '
 wrote "report: AUTOSHIP_HOLD_LABEL is added" '^POST repos/o/app/issues/7/labels labels\[\]=blocked$'
