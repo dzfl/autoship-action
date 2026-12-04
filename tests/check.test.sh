@@ -88,6 +88,16 @@ is "report: a line added after the footer does not hide the issue" 0 "check: tol
 base rs-two
 json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]="Closes #12\n\ntext\n\ncloses #5  \r\n"'
 is "report: the last footer line wins" 0 "check: told @o on #5" report steward x failure
+base rs-signed-after-example
+json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]="```markdown\r\nCloses #12\r\n```\r\n\r\nCloses #5\r\n\r\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\r\n"'
+is "signed footer after a code example reports to its issue" 0 "check: told @o on #5" report steward x failure
+wrote "signed footer dequeues only the intended issue" '^DELETE repos/o/app/issues/5/labels/claude$'
+for body in 'Example:\n```markdown\nCloses #12\n```' 'Closes #5\n\nExample:\n```\nCloses #12\n```' 'Example:\n~~~~\n~~~\nCloses #12' '    Closes #12' 'Closes #12\nMore details'; do
+  base rs-example
+  BODY="$body" json "${R}__pulls@state=open&head=o:x.json" 'import os; d[0]["body"]=os.environ["BODY"].replace("\\n","\n")'
+  is "ambiguous or example footer reports to the PR ($body)" 0 "check: told @o on #7" report steward x failure
+  if grep -q '^DELETE' log; then echo "FAIL example dequeued an issue"; fail=1; fi
+done
 base rs-prose
 json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]="The template said Closes #12"'
 is "an inline reference alone reports to the PR" 0 "check: told @o on #7" report steward x failure
