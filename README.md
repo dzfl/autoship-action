@@ -1,5 +1,7 @@
 # autoship-action
 
+English | [日本語](README.ja.md)
+
 Add a label to an issue, and Claude takes it all the way: implements it, opens a pull request, answers the review,
 fixes failing tests, merges when it is safe, and reports back on the issue. Everything runs in GitHub Actions with
 [anthropics/claude-code-action](https://github.com/anthropics/claude-code-action), which posts implementation and review updates as `claude[bot]`. The failure notification uses the workflow token (normally `github-actions[bot]`).
