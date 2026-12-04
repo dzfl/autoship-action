@@ -10,34 +10,34 @@ inputs:
     description: "build (an issue got the go label) or steward (a review or test workflow finished on an autoship branch)"
     required: true
   claude_code_oauth_token:
-    description: Claude Code OAuth token (`claude setup-token`)
+    description: "Claude Code OAuth token (`claude setup-token`)"
     required: true
   github_token:
-    description: The workflow's token. Used outside Claude to find pull requests and run the gate (it needs checks:read)
+    description: "The workflow's token. Used outside Claude to find pull requests and run the gate (it needs checks:read)"
     default: ${{ github.token }}
   model:
-    description: Model for Claude
+    description: "Model for Claude"
     default: opus
   label:
-    description: The go label
+    description: "The go label"
     default: claude
   hold_label:
-    description: The label that means "waiting for a person"
+    description: "The label that means \"waiting for a person\""
     default: needs-you
   notify:
-    description: Who to mention when autoship stops (default: the repository owner)
+    description: "Who to mention when autoship stops (default: the repository owner)"
     default: ""
   merge_marker:
-    description: Regex for the line in AGENTS.md (default branch) that allows automatic merging
+    description: "Regex for the line in AGENTS.md (default branch) that allows automatic merging"
     default: '^(- )?autoship-merge: allow[[:space:]]*$'
   review_check:
-    description: Name of the review job (the check run that runs /code-review)
+    description: "Name of the review job (the check run that runs /code-review)"
     default: claude-review
   review_bot:
-    description: Login that posts review findings
+    description: "Login that posts review findings"
     default: claude[bot]
   related_token:
-    description: Optional read token used to clone the repositories listed in .github/related-repos into ~/repos/<name>
+    description: "Optional read token used to clone the repositories listed in .github/related-repos into ~/repos/<name>"
     default: ""
 
 runs:
