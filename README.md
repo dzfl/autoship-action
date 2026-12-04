@@ -12,7 +12,8 @@ issue + label "claude"
        └─ your review workflow (/code-review) and test workflow run
             └─ steward  the gate checks the pull request (outside Claude), then Claude
                           ok      → merges and reports on the issue
-                          Important finding / failed test → fixes and pushes (up to 4 commits), and the loop repeats
+                          failed test (first time) → reruns the failed jobs of that workflow run once, without Claude
+                          Important finding / failed test again → fixes and pushes (up to 4 commits), and the loop repeats
                           anything else → stops and mentions you on the issue (label "needs-you")
   └─ check    only when build or steward did not finish (failed, timed out, cancelled): mentions you on the issue
 ```
@@ -28,7 +29,7 @@ Only one issue is worked on at a time per repository. When Claude finishes or ha
 - **Claude** does the parts that need judgement: implementing, deciding whether a finding is right, finding the cause of a
   failing test, and writing reports.
 - **The check** (`bin/check.sh`) keeps an issue from stopping silently. After Claude finishes, it looks at whether something
-  moved (a pull request or a question after build; merged, a fix pushed, a check started again or handed to you after
+  moved (a pull request or a question after build; merged, a fix pushed or handed to you after
   steward) and fails the job if nothing did. A separate job then tells you on the issue when build or steward did not
   finish. It also runs outside Claude, so it still works when Claude's token has expired.
 - **Your repository** decides how to test (`AGENTS.md`), what the review looks for (`REVIEW.md`), and where jobs run.
@@ -68,7 +69,7 @@ Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 | `job` | (required) | `build`, `steward` or `check` |
 | `claude_code_oauth_token` | (required for `build` and `steward`) | Claude Code OAuth token |
 | `result` | none | `check` only: the result of the build or steward job (`needs.<job>.result`) |
-| `checked_head` | none | `check` only: pass the steward job’s `checked_head` output as shown in the example workflow. If the output is missing and the PR head differs from the event, the check only comments. |
+| `checked_head` | none | `check` only: pass the steward job’s `checked_head` output as shown in the example workflow. If the output is missing and the PR head differs from the event, the check only comments; if it is missing and the pull request is already merged or closed, the check says nothing (that job stopped before the gate ran). |
 | `model` | `opus` | model for Claude |
 | `merge_marker` | `^(- )?autoship-merge: allow[[:space:]]*$` | the line in `AGENTS.md` that allows automatic merging |
 | `review_check` | `claude-review` | name of the review job |
@@ -77,7 +78,7 @@ Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 | `hold_label` | `needs-you` | label that means "waiting for a person" |
 | `notify` | the repository owner | who to mention when autoship stops |
 | `related_token` | none | read token to clone the repositories listed in `.github/related-repos` into `~/repos/<name>` |
-| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate, the check) |
+| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate, rerunning failed jobs once, the check). Rerunning needs `actions: write` |
 
 Claude writes in the language the issue is written in.
 

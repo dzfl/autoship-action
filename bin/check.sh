@@ -5,16 +5,18 @@
 #   bin/check.sh verify build   <issue number>
 #   bin/check.sh verify steward <PR number> <head SHA the gate checked> <the gate's line>
 #       Last step of a build or steward job, after Claude finished without an error (action.yml). Only reads.
-#       Fails when nothing moved: no pull request and no question (build); not merged, no fix pushed, no check started
-#       again and nobody asked (steward). A silent stop becomes a failed job.
+#       Fails when nothing moved: no pull request and no question (build); not merged, no fix pushed and nobody asked
+#       (steward). A silent stop becomes a failed job.
 #   bin/check.sh report build   <issue number> <result of the build job>
 #   bin/check.sh report steward <branch>       <result of the steward job>
 #       A separate job that runs after build and steward (examples/autoship.yml). <result> is needs.<job>.result.
 #       For failure and cancelled (a timeout is one of them): comments on the issue (mentioning AUTOSHIP_NOTIFY), adds the
 #       hold label and removes the go label. Nothing happens when the issue or pull request is already waiting for a
 #       person, when build left a pull request, when the pull request has moved to a newer commit, or when the job was
-#       cancelled before it started. When steward stopped after the pull request was merged
-#       or closed, it only comments. Its token needs issues: write, pull-requests: write and actions: read.
+#       cancelled before it started. When steward stopped after the pull request was merged or closed, it only comments,
+#       and only if the job had reached the gate (CHECKED_HEAD is set): a job that starts after the merge fails at
+#       checkout because the branch is gone, and has done nothing. Its token needs issues: write, pull-requests: write
+#       and actions: read.
 # Exit codes: 0 = fine or reported, 1 = verify found that nothing moved, 3 = GitHub could not be reached.
 #
 # Needs GH_TOKEN and GITHUB_REPOSITORY. report also needs GITHUB_RUN_ID and, for steward, EVENT_HEAD (the head SHA of
@@ -52,25 +54,14 @@ build_moved() { # <issue>
   grep -Fxq -- "$1" <<<"$prs"
 }
 
-# Did the steward job leave the pull request merged, changed, being checked again, or in a person's hands?
-steward_moved() { # <PR> <head the gate checked> <the gate's line>
-  local info state now labels job run attempt name current jobs
+# Did the steward job leave the pull request merged, changed, or in a person's hands?
+steward_moved() { # <PR> <head the gate checked>
+  local info state now labels
   info=$(api "repos/$repo/pulls/$1" --jq '.state, .head.sha, ([.labels[].name] | join(","))') || return 3
   { read -r state; read -r now; read -r labels; } <<<"$info"
   [ "$state" = open ] || return 0  # merged or closed
   ! has "$labels" "$hold" || return 0 # stopped and handed to a person
   [ "$now" = "$2" ] || return 0     # a fix was pushed; the review runs again
-  [[ $3 == "refuse: checks failed ("* ]] || return 1
-  # Each failed job identifies its original workflow attempt even after a fast rerun completes.
-  for job in ${FAILED_JOBS:-}; do
-    info=$(api "repos/$repo/actions/jobs/$job" --jq '[.run_id, .run_attempt, .name] | @tsv') || return 3
-    IFS=$'\t' read -r run attempt name <<<"$info"
-    current=$(api "repos/$repo/actions/runs/$run" --jq '.run_attempt') || return 3
-    if [ "$current" -gt "$attempt" ]; then
-      jobs=$(api --paginate "repos/$repo/actions/runs/$run/attempts/$current/jobs?per_page=100" --jq '.jobs[].name') || return 3
-      if grep -Fxq -- "$name" <<<"$jobs"; then return 0; fi
-    fi
-  done
   return 1
 }
 
@@ -80,7 +71,7 @@ verify() {
     rc=0
     case $mode in
       build) build_moved "$arg" || rc=$? ;;
-      steward) steward_moved "$arg" "${1:?$usage}" "${2:?$usage}" || rc=$? ;;
+      steward) : "${2:?$usage}"; steward_moved "$arg" "${1:?$usage}" || rc=$? ;;
       *) echo "$usage" >&2; exit 64 ;;
     esac
     [ "$rc" -ne 0 ] && [ "$try" -lt 3 ] || break # look again: GitHub may lag, or be out of reach for a moment
@@ -90,7 +81,7 @@ verify() {
   [ "$rc" -eq 1 ] || return "$rc"
   case $mode in
     build) echo "error: Claude finished, but issue #$arg has no autoship pull request and no question for a person" ;;
-    steward) echo "error: Claude finished, but pull request #$arg was left as it was (${1:0:7}; not merged, no fix pushed, no check started again, nobody asked). The gate had said: $2" ;;
+    steward) echo "error: Claude finished, but pull request #$arg was left as it was (${1:0:7}; not merged, no fix pushed, nobody asked). The gate had said: $2" ;;
   esac
   return 1
 }
@@ -141,6 +132,8 @@ To try again, add the \`$go\` label to this issue again."
         info=$(api "repos/$repo/pulls?state=closed&head=${repo%%/*}:$arg&sort=updated&direction=desc" --jq "$fields") || return 3
         [ -n "$info" ] || { echo "check: no pull request for $arg; nothing to do"; return 0; }
         { read -r pr; read -r head; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
+        # Another steward job merged the pull request first; this one stopped before its gate ran, so nothing is missing.
+        [ -n "${CHECKED_HEAD:-}" ] || { echo "check: the steward job stopped before the gate ran and pull request #$pr is already merged or closed; nothing to do"; return 0; }
         tell "${issue:-$pr}" "" "" "The steward job for pull request #$pr $how after the pull request was merged or closed: $url
 
 The report on the issue and the start of the next labelled issue may be missing. To start a waiting issue, add the \`$go\` label to it again."

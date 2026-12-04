@@ -14,7 +14,8 @@ issue + ラベル "claude"
        └─ あなたのレビューのワークフロー（/code-review）とテストのワークフローが動く
             └─ steward  ゲートが pull request を確かめ（Claude の外で）、そのあと Claude が
                           ok      → マージして issue に報告する
-                          Important の指摘 / テストの失敗 → 直して push する（4 コミットまで）。これを繰り返す
+                          テストの失敗（1 回目） → そのワークフローの実行の失敗したジョブを 1 回だけ再実行する（Claude は動かない）
+                          Important の指摘 / テストの再度の失敗 → 直して push する（4 コミットまで）。これを繰り返す
                           それ以外 → 止まって、issue であなたに知らせる（ラベル "needs-you"）
   └─ check    build か steward が終わらなかったとき（失敗・時間切れ・取り消し）だけ動き、issue であなたに知らせる
 ```
@@ -30,7 +31,7 @@ issue + ラベル "claude"
 - **Claude** は、判断の要る部分を受け持ちます。実装すること、指摘が正しいかを決めること、テストが失敗した原因を
   見つけること、報告を書くことです。
 - **check**（`bin/check.sh`）は、issue が黙って止まるのを防ぎます。Claude が終わったあと、何かが進んだか
-  （build のあとなら pull request か質問。steward のあとならマージ、直しの push、チェックのやり直し、あなたへの引き渡し）
+  （build のあとなら pull request か質問。steward のあとならマージ、直しの push、あなたへの引き渡し）
   を確かめ、何も進んでいなければジョブを失敗にします。build か steward が終わらなかったときは、別のジョブが issue であなたに
   知らせます。これも Claude の外で動くので、Claude のトークンが切れていても働きます。
 - **あなたのリポジトリ**は、テストの方法（`AGENTS.md`）、レビューで見ること（`REVIEW.md`）、ジョブを動かす場所を決めます。
@@ -70,7 +71,7 @@ Claude のトークン（`claude[bot]`）は、内容が既定のブランチと
 | `job` | （必須） | `build`、`steward`、`check` のどれか |
 | `claude_code_oauth_token` | （`build` と `steward` で必須） | Claude Code の OAuth トークン |
 | `result` | なし | `check` だけ: build か steward のジョブの結果（`needs.<job>.result`） |
-| `checked_head` | なし | `check` だけ: 見本のワークフローのとおり、steward のジョブの出力 `checked_head` を渡します。出力が無く、PR の先頭がきっかけのコミットと違うとき、check はコメントだけをします。 |
+| `checked_head` | なし | `check` だけ: 見本のワークフローのとおり、steward のジョブの出力 `checked_head` を渡します。出力が無く、PR の先頭がきっかけのコミットと違うとき、check はコメントだけをします。出力が無く、PR がすでにマージされているか閉じられているときは、何も書きません（そのジョブはゲートの前で止まっています）。 |
 | `model` | `opus` | Claude のモデル |
 | `merge_marker` | `^(- )?autoship-merge: allow[[:space:]]*$` | 自動マージを許す `AGENTS.md` の行 |
 | `review_check` | `claude-review` | レビューのジョブの名前 |
@@ -79,7 +80,7 @@ Claude のトークン（`claude[bot]`）は、内容が既定のブランチと
 | `hold_label` | `needs-you` | 「人を待っている」を表すラベル |
 | `notify` | リポジトリの所有者 | autoship が止まったときに宛名にする相手 |
 | `related_token` | なし | `.github/related-repos` に書いたリポジトリを `~/repos/<name>` に取ってくるための読み取り用トークン |
-| `github_token` | `github.token` | Claude の外で使うトークン（pull request を探す、ゲート、check） |
+| `github_token` | `github.token` | Claude の外で使うトークン（pull request を探す、ゲート、失敗したジョブの 1 回だけの再実行、check）。再実行には `actions: write` が要る |
 
 Claude は、issue が書かれている言語で書きます。
 

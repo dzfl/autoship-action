@@ -14,7 +14,6 @@ R=repos__o__app
 H=abc1234567
 unset CHECKED_HEAD
 export EVENT_HEAD=$H
-unset FAILED_JOBS
 
 # Issue 5 has the go label and no pull request; pull request 7 (branch x) is open on the commit the gate checked
 base() {
@@ -51,19 +50,12 @@ base vb-stale;  json ${R}__issues__5.json 'd["labels"].append({"name":"needs-you
 base vb-closed; json ${R}__issues__5.json 'd["state"]="closed"'; is "verify build: fine when the issue is closed" 0 "" verify build 5
 base vb-api;    rm ${R}__issues__5.json; is "verify build: exit 3 when GitHub cannot be reached" 3 "" verify build 5
 
-# verify steward: after Claude finished, the pull request must be merged, changed, being checked again or on hold
+# verify steward: after Claude finished, the pull request must be merged, changed or on hold
 base vs-ok;     is "verify steward: fails when the gate said ok and the pull request is still open" 1 "error: Claude finished, but pull request #7" verify steward 7 $H "ok: fine"
 base vs-merged; json ${R}__pulls__7.json 'd["state"]="closed"'; is "verify steward: fine when merged or closed" 0 "" verify steward 7 $H "ok: fine"
 base vs-hold;   json ${R}__pulls__7.json 'd["labels"]=[{"name":"needs-you"}]'; is "verify steward: fine when handed to a person" 0 "" verify steward 7 $H "refuse: x"
 base vs-pushed; json ${R}__pulls__7.json 'd["head"]["sha"]="feedface00"'; is "verify steward: fine when a fix was pushed" 0 "" verify steward 7 $H "refuse: x"
-base vs-rerun
-echo '{"run_id":42,"run_attempt":1,"name":"test"}' >${R}__actions__jobs__17.json
-echo '{"run_attempt":2}' >${R}__actions__runs__42.json
-echo '{"jobs":[{"name":"test","status":"completed"}]}' >${R}__actions__runs__42__attempts__2__jobs.json
-reason='refuse: checks failed (test (failure))'
-FAILED_JOBS=17 is "verify steward: sees a fast rerun of the failed job" 0 "" verify steward 7 "$H" "$reason"
-echo '{"jobs":[{"name":"other"}]}' >${R}__actions__runs__42__attempts__2__jobs.json
-FAILED_JOBS=17 is "verify steward: retry of a different job in the run does not count" 1 "error:" verify steward 7 "$H" "$reason"
+base vs-queued
 json ${R}__commits__${H}__check-runs.json 'd["check_runs"].append({"status":"queued","name":"other"})'
 is "verify steward: unrelated check cannot excuse a missing handoff" 1 "error:" verify steward 7 "$H" "refuse: AGENTS.md"
 base vs-okrun;  json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(status="queued",conclusion=None)'; is "verify steward: a running check does not excuse a merge that did not happen" 1 "error:" verify steward 7 $H "ok: fine"
@@ -112,7 +104,9 @@ wrote "report steward: no issue, so no go label is removed" '^POST repos/o/app/i
 base rs-hold;   json "${R}__pulls@state=open&head=o:x.json" 'd[0]["labels"]=[{"name":"needs-you"}]'; is "report steward: nothing when already waiting for a person" 0 "check: pull request #7 is already waiting" report steward x failure; wrote "report steward: on hold writes nothing" ""
 base rs-gone;   echo '[]' >"${R}__pulls@state=open&head=o:x.json"; is "report steward: nothing when the branch has no pull request" 0 "check: no pull request for x" report steward x failure; wrote "report steward: no pull request writes nothing" ""
 base rs-merged; mv "${R}__pulls@state=open&head=o:x.json" "${R}__pulls@state=closed&head=o:x&sort=updated&direction=desc.json"; echo '[]' >"${R}__pulls@state=open&head=o:x.json"
-is "report steward: tells a person when the job stopped after the merge" 0 "check: told @o on #5" report steward x failure
+is "report steward: nothing when the job started after the merge and stopped before the gate" 0 "check: the steward job stopped before the gate ran" report steward x failure
+wrote "report steward: a job that started after the merge writes nothing" ""
+CHECKED_HEAD=$H is "report steward: tells a person when the job stopped after the merge" 0 "check: told @o on #5" report steward x failure
 wrote "report steward: after the merge, says what may be missing" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @o The steward job for pull request #7 failed after the pull request was merged or closed: '
 [ "$(wc -l <log)" -eq 3 ] && ! grep -Eq '^(DELETE|POST repos/o/app/issues/[0-9]+/labels)' log && echo "ok   report steward: after the merge, no label is changed" || { echo "FAIL report steward: after the merge changed labels -> $(cat log)"; fail=1; }
 base rs-notify; out=$(AUTOSHIP_NOTIFY=someone AUTOSHIP_HOLD_LABEL=blocked AUTOSHIP_LABEL=go bash "$check" report steward x failure 2>/dev/null)

@@ -121,6 +121,36 @@ else echo "FAIL steward push after gate"; fail=1; fi
 base jobids; git init -q; lookup "$H"
 json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(conclusion="failure",app={"slug":"github-actions"},details_url="https://github.com/o/app/actions/runs/42/job/17")'
 if prepare_steward && grep -qx 'failed_jobs=17' "$GITHUB_OUTPUT"; then
-  echo "ok   failed Actions job identity reaches the verify step"
+  echo "ok   the gate passes on which Actions jobs failed"
 else echo "FAIL missing failed job identity"; fail=1; fi
+# A failed job of the run that started the steward (EVENT_RUN) is rerun once outside Claude, on its first attempt only.
+rerun_case() { # <name> <attempt>
+  base "$1"; git init -q; lookup "$H"
+  json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(conclusion="failure",app={"slug":"github-actions"},details_url="https://github.com/o/app/actions/runs/42/job/17")'
+  echo '{"run_id":42,"run_attempt":'"$2"'}' >${R}__actions__jobs__17.json
+}
+rerun_case rerun1 1
+if EVENT_RUN=42 prepare_steward >/dev/null && ! grep -qx 'run=1' "$GITHUB_OUTPUT" && grep -qx 'POST repos/o/app/actions/runs/42/rerun-failed-jobs' log; then
+  echo "ok   a failed job on its first attempt is rerun once, without Claude"
+else echo "FAIL first failure rerun"; fail=1; fi
+rerun_case rerun2 2
+if EVENT_RUN=42 prepare_steward >/dev/null && grep -qx 'run=1' "$GITHUB_OUTPUT" && ! grep -qs 'rerun-failed-jobs' log; then
+  echo "ok   a job that failed again after its rerun goes to Claude"
+else echo "FAIL second failure"; fail=1; fi
+rerun_case rerundeny 1; : >POST_${R}__actions__runs__42__rerun-failed-jobs.fail
+if EVENT_RUN=42 prepare_steward >/dev/null && grep -qx 'run=1' "$GITHUB_OUTPUT"; then
+  echo "ok   when the rerun cannot start (no permission), Claude looks at the failure"
+else echo "FAIL rerun refused"; fail=1; fi
+# A failure in another run (its workflow may not be listed in autoship.yml, so its end may start nothing) is not rerun.
+rerun_case rerunother 1
+if EVENT_RUN=99 prepare_steward >/dev/null && grep -qx 'run=1' "$GITHUB_OUTPUT" && ! grep -qs 'rerun-failed-jobs' log; then
+  echo "ok   a failed job of another run is not rerun; Claude looks at the failure"
+else echo "FAIL rerun of another run"; fail=1; fi
+# Failures in both: only the run that started the steward is rerun.
+rerun_case rerunboth 1
+json ${R}__commits__${H}__check-runs.json 'd["check_runs"].append(dict(name="lint",status="completed",conclusion="failure",app={"slug":"github-actions"},details_url="https://github.com/o/app/actions/runs/43/job/18"))'
+echo '{"run_id":43,"run_attempt":1}' >${R}__actions__jobs__18.json
+if EVENT_RUN=42 prepare_steward >/dev/null && ! grep -qx 'run=1' "$GITHUB_OUTPUT" && [ "$(grep -c 'rerun-failed-jobs' log)" = 1 ] && grep -qx 'POST repos/o/app/actions/runs/42/rerun-failed-jobs' log; then
+  echo "ok   with failures in two runs, only the run that started the steward is rerun"
+else echo "FAIL rerun with two runs"; fail=1; fi
 exit $fail
