@@ -1,5 +1,7 @@
 # autoship-action
 
+English | [日本語](README.ja.md)
+
 Add a label to an issue, and Claude takes it all the way: implements it, opens a pull request, answers the review,
 fixes failing tests, merges when it is safe, and reports back on the issue. Everything runs in GitHub Actions with
 [anthropics/claude-code-action](https://github.com/anthropics/claude-code-action), which posts implementation and review updates as `claude[bot]`. The failure notification uses the workflow token (normally `github-actions[bot]`).
@@ -93,6 +95,8 @@ Claude writes in the language the issue is written in.
 | `prompts/` | instructions for Claude (build, steward) |
 | `examples/` | workflow files to copy |
 | `tests/` | tests (`for t in tests/*.test.sh; do bash "$t"; done`) |
+
+`README.ja.md` is the Japanese translation of this file. Change both in the same pull request; `tests/readme.test.sh` checks that their headings and the entries of the Settings and Files tables match.
 
 ## License
 
