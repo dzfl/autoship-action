@@ -80,6 +80,10 @@ if prepare_steward && grep -Fq -- "--match-head-commit $H" "$GITHUB_OUTPUT"; the
   echo "ok   the merge prompt uses the full SHA checked by the gate"
 else echo "FAIL steward merge SHA"; fail=1; fi
 
+if EVENT_HEAD=stale prepare_steward && ! grep -qx 'run=1' "$GITHUB_OUTPUT"; then
+  echo "ok   a stale workflow event skips the newer commit"
+else echo "FAIL stale workflow event"; fail=1; fi
+
 lookup deadbeef
 if prepare_steward && grep -q '^wait: the pull request head changed' "$GITHUB_OUTPUT" && ! grep -qx 'run=1' "$GITHUB_OUTPUT"; then
   echo "ok   a head change between lookup and gate waits for the new checks"
@@ -99,4 +103,9 @@ base pushed; git init -q; lookup "$H"
 if PATH="$tmp/push:$PATH" prepare_steward && grep -Fq -- "--match-head-commit $H" "$FAKE_GH/output" && grep -Fq "\"sha\":\"$N\"" ${R}__pulls__7.json; then
   echo "ok   a push right after the gate's read does not change the SHA in the merge prompt"
 else echo "FAIL steward push after gate"; fail=1; fi
+base jobids; git init -q; lookup "$H"
+json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(conclusion="failure",app={"slug":"github-actions"},details_url="https://github.com/o/app/actions/runs/42/job/17")'
+if prepare_steward && grep -qx 'failed_jobs=17' "$GITHUB_OUTPUT"; then
+  echo "ok   failed Actions job identity reaches the verify step"
+else echo "FAIL missing failed job identity"; fail=1; fi
 exit $fail

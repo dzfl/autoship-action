@@ -77,6 +77,9 @@ steward() {
   IFS=$'\t' read -r pr head <<<"$snapshot"
   [ -n "$pr" ] || { echo "No open pull request for $branch (already merged or closed)."; return 0; }
   [ -n "$head" ] || { echo "Missing head SHA for pull request $pr" >&2; return 1; }
+  if [ -n "${EVENT_HEAD:-}" ] && [ "$EVENT_HEAD" != "$head" ]; then
+    echo "A newer commit has its own checks; skipping this workflow event."; return 0
+  fi
   gate=$(bash "$here/bin/gate.sh" "$repo" "$pr" "$head" 2>&1) || rc=$?
   echo "$gate"
   line=$(grep -E '^(ok|wait|refuse|error):' <<<"$gate" | tail -n1)

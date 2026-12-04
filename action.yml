@@ -54,6 +54,7 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         EVENT: ${{ github.event_name }}
         ISSUE: ${{ github.event.issue.number }}
+        EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}
         BRANCH: ${{ github.event.workflow_run.head_branch }}
         RESULT: ${{ inputs.result }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
@@ -74,6 +75,7 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         JOB: ${{ inputs.job }}
         ISSUE: ${{ github.event.issue.number }}
+        EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}
         BRANCH: ${{ github.event.workflow_run.head_branch }}
         AUTOSHIP_MODEL: ${{ inputs.model }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
@@ -123,6 +125,7 @@ runs:
         ISSUE: ${{ github.event.issue.number }}
         PR: ${{ steps.prep.outputs.pr }}
         HEAD: ${{ steps.prep.outputs.head }}
+        FAILED_JOBS: ${{ steps.prep.outputs.failed_jobs }}
         RESULT: ${{ steps.prep.outputs.result }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
         AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}

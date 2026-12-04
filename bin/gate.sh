@@ -47,7 +47,7 @@ pages() { # <path (may contain ?)> <jq> [<count>]
 }
 
 check() { # <repo> <PR> [expected head SHA]
-  local repo=$1 pr=$2 info state draft head base labels agents files f msg bad="" runs pending="" failed="" review="" skipped="" found started st c n lines
+  local repo=$1 pr=$2 info state draft head base labels agents files f msg bad="" runs job failed_jobs="" pending="" failed="" review="" skipped="" found started st c n lines
 
   info=$(api "repos/$repo/pulls/$pr" --jq '.state, .draft, .head.sha, .base.ref, ([.labels[].name] | join(","))') || return 3
   { read -r state; read -r draft; read -r head; read -r base; read -r labels; } <<<"$info"
@@ -79,17 +79,25 @@ check() { # <repo> <PR> [expected head SHA]
   [ -n "$found" ] || { echo "refuse: there is no review workflow (one that runs /code-review)"; return 1; }
 
   # Checks on the latest commit. The review is one of them.
-  runs=$(pages "repos/$repo/commits/$head/check-runs" '.check_runs[] | [.name, .status, (.conclusion // ""), (.started_at // "")] | @tsv' '.check_runs | length') || return 3
-  while IFS=$'\t' read -r n st c started; do
+  runs=$(pages "repos/$repo/commits/$head/check-runs" '
+    .check_runs[] |
+    (if .app.slug == "github-actions" then (.details_url // "" | split("/job/")[1]) else null end) as $job |
+    [($job // "-"), .name, .status, (.conclusion // ""), (.started_at // "")] | @tsv' '.check_runs | length') || return 3
+  while IFS=$'\t' read -r job n st c started; do
     [ -n "$n" ] || continue
     if [ "$st" != completed ]; then pending+="${pending:+, }$n"
-    elif [[ ! $c =~ ^(success|neutral|skipped)$ ]]; then failed+="${failed:+, }$n ($c)"
+    elif [[ ! $c =~ ^(success|neutral|skipped)$ ]]; then
+      if [[ $job =~ ^[0-9]+$ ]]; then failed_jobs+="${failed_jobs:+ }$job"; fi
+      failed+="${failed:+, }$n ($c)"
     elif [ "$n" = "$review_check" ] && [ "$c" = success ]; then [[ $started < "$review" ]] || review=$started
     elif [ "$n" = "$review_check" ]; then skipped=1
     fi
   done <<<"$runs"
   st=$(api "repos/$repo/commits/$head/status" --jq '.state + " " + (.total_count | tostring)') || return 3
-  [ -z "$failed" ] || { echo "refuse: checks failed ($failed)"; return 1; }
+  if [ -n "$failed" ]; then
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "failed_jobs=$failed_jobs" >>"$GITHUB_OUTPUT"; fi
+    echo "refuse: checks failed ($failed)"; return 1
+  fi
   case $st in failure* | error*) echo "refuse: the commit status is ${st% *}"; return 1 ;; esac
   [ -z "$pending" ] || { echo "wait: checks are still running ($pending)"; return 2; }
   case $st in "pending 0") ;; pending*) echo "wait: the commit status is pending"; return 2 ;; esac

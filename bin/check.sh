@@ -49,15 +49,24 @@ build_moved() { # <issue>
 
 # Did the steward job leave the pull request merged, changed, being checked again, or in a person's hands?
 steward_moved() { # <PR> <head the gate checked> <the gate's line>
-  local info state now labels busy
+  local info state now labels job run attempt name current jobs
   info=$(api "repos/$repo/pulls/$1" --jq '.state, .head.sha, ([.labels[].name] | join(","))') || return 3
   { read -r state; read -r now; read -r labels; } <<<"$info"
   [ "$state" = open ] || return 0  # merged or closed
   ! has "$labels" "$hold" || return 0 # stopped and handed to a person
   [ "$now" = "$2" ] || return 0     # a fix was pushed; the review runs again
-  [[ $3 != ok:* ]] || return 1      # the gate allowed the merge, and it did not happen
-  busy=$(api "repos/$repo/commits/$2/check-runs?per_page=100" --jq '[.check_runs[] | select(.status != "completed")] | length') || return 3
-  [ "$busy" -gt 0 ]                 # a failed check was started again
+  [[ $3 == "refuse: checks failed ("* ]] || return 1
+  # Each failed job identifies its original workflow attempt even after a fast rerun completes.
+  for job in ${FAILED_JOBS:-}; do
+    info=$(api "repos/$repo/actions/jobs/$job" --jq '[.run_id, .run_attempt, .name] | @tsv') || return 3
+    IFS=$'\t' read -r run attempt name <<<"$info"
+    current=$(api "repos/$repo/actions/runs/$run" --jq '.run_attempt') || return 3
+    if [ "$current" -gt "$attempt" ]; then
+      jobs=$(api --paginate "repos/$repo/actions/runs/$run/attempts/$current/jobs?per_page=100" --jq '.jobs[].name') || return 3
+      if grep -Fxq -- "$name" <<<"$jobs"; then return 0; fi
+    fi
+  done
+  return 1
 }
 
 verify() {
@@ -85,14 +94,21 @@ verify() {
 tell() { # <number to comment on> <number to hold or ""> <issue or ""> <text>
   api -X POST "repos/$repo/issues/$1/comments" -f "body=**[autoship]** @$notify $4" --silent || return 3
   [ -n "$2" ] || { echo "check: told @$notify on #$1"; return 0; }
+  if [ -n "$3" ]; then
+    local encoded labels
+    encoded=$(jq -nr --arg label "$go" '$label | @uri')
+    if ! gh api -X DELETE "repos/$repo/issues/$3/labels/$encoded" --silent; then
+      labels=$(api "repos/$repo/issues/$3" --jq '[.labels[].name] | join(",")') || return 3
+      if has "$labels" "$go"; then echo "error: issue #$3 still has the $go label" >&2; return 3; fi
+    fi
+  fi
   api -X POST "repos/$repo/issues/$2/labels" -f "labels[]=$hold" --silent || return 3
-  [ -z "$3" ] || gh api -X DELETE "repos/$repo/issues/$3/labels/$go" --silent 2>/dev/null || true # may already be off
   echo "check: told @$notify on #$1 and added the $hold label to #$2"
 }
 
 report() {
-  local result=${1:?$usage} how rc=0 runs id ev name info pr labels issue
-  local fields='.[0] // empty | .number, ([.labels[].name] | join(",")), ((.body // "") | [match("(?i)closes #([0-9]+)").captures[0].string] | first // "")'
+  local result=${1:?$usage} how rc=0 workflow created runs number title target="autoship $mode $arg" info pr head labels issue
+  local fields='.[0] // empty | .number, .head.sha, ([.labels[].name] | join(",")), ((.body // "") | [match("(?i)closes #([0-9]+)").captures[0].string] | first // "")'
   local url="${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-}"
   case $result in
     failure) how="failed" ;;
@@ -101,10 +117,13 @@ report() {
   esac
   # A cancelled job is often one that a newer run of this workflow replaced (same concurrency group). That run goes on.
   if [ "$result" = cancelled ]; then
-    runs=$(api "repos/$repo/actions/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | [.id, .event, .name] | @tsv') || return 3
-    while IFS=$'\t' read -r id ev name; do
-      if [ -n "$id" ] && [ "$id" != "${GITHUB_RUN_ID:-}" ] && [ "$ev" = "${GITHUB_EVENT_NAME:-}" ] && [ "$name" = "${GITHUB_WORKFLOW:-}" ]; then
-        echo "check: the $mode job was cancelled and run $id of this workflow is still going; leaving it to that run"; return 0
+    if [ "$mode" = steward ]; then target+=" ${EVENT_HEAD:-}"; fi
+    info=$(api "repos/$repo/actions/runs/$GITHUB_RUN_ID" --jq '[.workflow_id, .created_at] | @tsv') || return 3
+    IFS=$'\t' read -r workflow created <<<"$info"
+    runs=$(api --paginate "repos/$repo/actions/workflows/$workflow/runs?event=$GITHUB_EVENT_NAME&created=%3E%3D$created&per_page=100" --jq '.workflow_runs[] | select(.status != "completed") | [.run_number, .display_title] | @tsv') || return 3
+    while IFS=$'\t' read -r number title; do
+      if [[ $number =~ ^[0-9]+$ ]] && [ "$number" -gt "$GITHUB_RUN_NUMBER" ] && [ "$title" = "$target" ]; then
+        echo "check: a newer run is handling $mode $arg; leaving it to that run"; return 0
       fi
     done <<<"$runs"
   fi
@@ -123,13 +142,20 @@ To try again, add the \`$go\` label to this issue again."
         # The job stopped after the pull request was merged or closed: what comes after (the report, the next issue) may be missing
         info=$(api "repos/$repo/pulls?state=closed&head=${repo%%/*}:$arg&sort=updated&direction=desc" --jq "$fields") || return 3
         [ -n "$info" ] || { echo "check: no pull request for $arg; nothing to do"; return 0; }
-        { read -r pr; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
+        { read -r pr; read -r head; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
         tell "${issue:-$pr}" "" "" "The steward job for pull request #$pr $how after the pull request was merged or closed: $url
 
 The report on the issue and the start of the next labelled issue may be missing. To start a waiting issue, add the \`$go\` label to it again."
         return 0
       fi
-      { read -r pr; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
+      { read -r pr; read -r head; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
+      if [ -z "${EVENT_HEAD:-}" ]; then
+        tell "${issue:-$pr}" "" "" "The steward job for pull request #$pr $how: $url. Its original commit is unknown; please check the current run."
+        return $?
+      fi
+      if [ "$head" != "$EVENT_HEAD" ]; then
+        echo "check: pull request #$pr has moved to a different commit"; return 0
+      fi
       ! has "$labels" "$hold" || { echo "check: pull request #$pr is already waiting for a person; nothing to do"; return 0; }
       tell "${issue:-$pr}" "$pr" "$issue" "The steward job for pull request #$pr $how: $url
 

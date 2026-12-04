@@ -3,6 +3,11 @@
 # Copy this file to .github/workflows/autoship.yml and adjust the lines marked "EDIT".
 # Claude's token (claude[bot]) is only issued for a workflow whose content matches the default branch.
 name: autoship
+# Only eligible events get a target-specific title, so cancelled jobs can identify a replacement.
+run-name: >-
+  ${{ github.event_name == 'issues' && github.event.label.name == 'claude' && format('autoship build {0}', github.event.issue.number) ||
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && format('autoship steward {0} {1}', github.event.workflow_run.head_branch, github.event.workflow_run.head_sha) ||
+      'autoship' }}
 
 on:
   issues:
