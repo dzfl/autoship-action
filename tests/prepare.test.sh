@@ -24,7 +24,7 @@ ok "build: runs when no pull request is in progress" 'grep -q "^run=1$" "$GITHUB
 ok "build: the prompt names the issue and mentions the owner" 'grep -q "Finish issue #5 in o/app" "$GITHUB_OUTPUT" && grep -q "@o\"" "$GITHUB_OUTPUT"'
 ok "build: no placeholder is left" '! grep -q "{{" "$GITHUB_OUTPUT"'
 ok "build: uses opus by default" 'grep -q -- "--model opus" "$GITHUB_OUTPUT"'
-ok "build: the body file and .autoship/ are kept out of commits" 'grep -qx ".autoship-body.md" .git/info/exclude && grep -qx ".autoship/" .git/info/exclude'
+ok "build: the body file and .autoship/ are kept out of commits" 'grep -qx ".autoship-body.md" .git/info/exclude && grep -qx ".autoship" .git/info/exclude && [ -L .autoship ]'
 
 setup busy; echo '[{"head":{"ref":"claude/issue-3"},"labels":[]}]' >"$FAKE_GH/${R}__pulls@state=open.json"
 bash "$prepare" build 5 >/dev/null

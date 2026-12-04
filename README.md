@@ -1,4 +1,4 @@
-# skill-autoship
+# autoship-action
 
 Add a label to an issue, and Claude takes it all the way: implements it, opens a pull request, answers the review,
 fixes failing tests, merges when it is safe, and reports back on the issue. Everything runs in GitHub Actions with
@@ -26,8 +26,8 @@ Only one issue is worked on at a time per repository. When one finishes or stops
   failing test, and writing reports.
 - **Your repository** decides how to test (`AGENTS.md`), what the review looks for (`REVIEW.md`), and where jobs run.
 
-The instructions and scripts live here and are fetched on every run, so improvements reach every repository that uses
-autoship without changing its workflow file.
+autoship is a GitHub Action. Pin a version (`@v1`, or a commit SHA for the strictest setup); new versions are
+listed in the [releases](../../releases).
 
 ## Set up a repository
 
@@ -48,26 +48,29 @@ files before trying it.
 
 ## Settings
 
-Set these as `env` in `autoship.yml`:
+Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 
-| Variable | Default | Meaning |
+| Input | Default | Meaning |
 |---|---|---|
-| `AUTOSHIP_REF` | `main` | branch or tag of this repository to use |
-| `AUTOSHIP_MODEL` | `opus` | model for Claude |
-| `AUTOSHIP_MERGE_MARKER` | `^(- )?autoship-merge: allow[[:space:]]*$` | the line in `AGENTS.md` that allows automatic merging |
-| `AUTOSHIP_REVIEW_CHECK` | `claude-review` | name of the review job |
-| `AUTOSHIP_REVIEW_BOT` | `claude[bot]` | who posts review findings |
-| `AUTOSHIP_LABEL` | `claude` | go label |
-| `AUTOSHIP_HOLD_LABEL` | `needs-you` | label that means "waiting for a person" |
-| `AUTOSHIP_NOTIFY` | the repository owner | who to mention when autoship stops |
-| `AUTOSHIP_RELATED_TOKEN` | none | read token to clone the repositories listed in `.github/related-repos` into `~/repos/<name>` |
+| `job` | (required) | `build` or `steward` |
+| `claude_code_oauth_token` | (required) | Claude Code OAuth token |
+| `model` | `opus` | model for Claude |
+| `merge_marker` | `^(- )?autoship-merge: allow[[:space:]]*$` | the line in `AGENTS.md` that allows automatic merging |
+| `review_check` | `claude-review` | name of the review job |
+| `review_bot` | `claude[bot]` | who posts review findings |
+| `label` | `claude` | go label |
+| `hold_label` | `needs-you` | label that means "waiting for a person" |
+| `notify` | the repository owner | who to mention when autoship stops |
+| `related_token` | none | read token to clone the repositories listed in `.github/related-repos` into `~/repos/<name>` |
+| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate) |
 
-Claude writes comments in the language the issue is written in.
+Claude writes in the language the issue is written in.
 
 ## Files
 
 | Path | What it is |
 |---|---|
+| `action.yml` | the action: prepares the job, runs Claude, shows denied tool calls |
 | `bin/prepare.sh` | prepares a job: checks whether another pull request is in progress, runs the gate, builds the prompt and the allowed tools |
 | `bin/gate.sh` | the gate |
 | `bin/next.sh` | starts the next labelled issue |
