@@ -66,6 +66,7 @@ Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 | `job` | (required) | `build`, `steward` or `check` |
 | `claude_code_oauth_token` | (required for `build` and `steward`) | Claude Code OAuth token |
 | `result` | none | `check` only: the result of the build or steward job (`needs.<job>.result`) |
+| `checked_head` | none | `check` only: pass the steward job’s `checked_head` output as shown in the example workflow. If the output is missing and the PR head differs from the event, the check only comments. |
 | `model` | `opus` | model for Claude |
 | `merge_marker` | `^(- )?autoship-merge: allow[[:space:]]*$` | the line in `AGENTS.md` that allows automatic merging |
 | `review_check` | `claude-review` | name of the review job |

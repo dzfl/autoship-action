@@ -15,6 +15,9 @@ inputs:
   result:
     description: "check only: the result of the build or steward job (`needs.<job>.result`)"
     default: ""
+  checked_head:
+    description: "check only: checked_head output of the steward job"
+    default: ""
   github_token:
     description: "The workflow's token. Used outside Claude to find pull requests, run the gate (it needs checks:read) and, in the check job, to comment and change labels (issues:write, pull-requests:write, actions:read)"
     default: ${{ github.token }}
@@ -43,6 +46,11 @@ inputs:
     description: "Optional read token used to clone the repositories listed in .github/related-repos into ~/repos/<name>"
     default: ""
 
+outputs:
+  checked_head:
+    description: "Pull request head passed to the steward gate"
+    value: ${{ steps.prep.outputs.head }}
+
 runs:
   using: composite
   steps:
@@ -57,6 +65,7 @@ runs:
         EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}
         BRANCH: ${{ github.event.workflow_run.head_branch }}
         RESULT: ${{ inputs.result }}
+        CHECKED_HEAD: ${{ inputs.checked_head }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
         AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}
         AUTOSHIP_NOTIFY: ${{ inputs.notify }}

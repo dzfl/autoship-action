@@ -13,7 +13,7 @@
 #       For failure and cancelled (a timeout is one of them): comments on the issue (mentioning AUTOSHIP_NOTIFY), adds the
 #       hold label and removes the go label. Nothing happens when the issue or pull request is already waiting for a
 #       person, when build left a pull request, when the pull request has moved to a newer commit, or when the job was
-#       cancelled before it started (a newer run took its place). When steward stopped after the pull request was merged
+#       cancelled before it started. When steward stopped after the pull request was merged
 #       or closed, it only comments. Its token needs issues: write, pull-requests: write and actions: read.
 # Exit codes: 0 = fine or reported, 1 = verify found that nothing moved, 3 = GitHub could not be reached.
 #
@@ -117,10 +117,10 @@ report() {
     cancelled) how="was cancelled or timed out" ;; # a job that runs out of time ends as cancelled
     *) echo "check: the $mode job ended with $result; nothing to do"; return 0 ;;
   esac
-  # A job cancelled before it started was replaced by a newer run in its concurrency group. Nothing stopped: that run goes on.
+  # The reporter only handles cancellations after job steps started.
   if [ "$result" = cancelled ]; then
     started=$(api "repos/$repo/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) > 0)] | length') || return 3
-    [ "$started" -gt 0 ] || { echo "check: the $mode job was cancelled before it started (a newer run took its place); nothing to do"; return 0; }
+    [ "$started" -gt 0 ] || { echo "check: the $mode job was cancelled before it started; nothing to do"; return 0; }
   fi
   case $mode in
     build)
@@ -144,11 +144,13 @@ The report on the issue and the start of the next labelled issue may be missing.
         return 0
       fi
       { read -r pr; read -r head; read -r labels || true; read -r issue || true; } <<<"$info" # the last lines are missing when empty
-      if [ -z "${EVENT_HEAD:-}" ]; then
-        tell "${issue:-$pr}" "" "" "The steward job for pull request #$pr $how: $url. Its original commit is unknown; please check the current run."
+      # A stale workflow event can still hand off the latest commit. Prefer the SHA Prepare actually used.
+      # If the runner lost its outputs, notify without changing labels on an unidentified commit.
+      if [ -z "${CHECKED_HEAD:-}" ] && [ "$head" != "${EVENT_HEAD:-}" ]; then
+        tell "${issue:-$pr}" "" "" "The steward job for pull request #$pr $how: $url. The checked commit is unavailable; please check the current run."
         return $?
       fi
-      if [ "$head" != "$EVENT_HEAD" ]; then
+      if [ "$head" != "${CHECKED_HEAD:-${EVENT_HEAD:-}}" ]; then
         echo "check: pull request #$pr has moved to a different commit"; return 0
       fi
       ! has "$labels" "$hold" || { echo "check: pull request #$pr is already waiting for a person; nothing to do"; return 0; }

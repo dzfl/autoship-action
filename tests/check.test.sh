@@ -12,6 +12,7 @@ export GITHUB_REPOSITORY=o/app GITHUB_RUN_ID=100 GITHUB_EVENT_NAME=workflow_run 
 fail=0
 R=repos__o__app
 H=abc1234567
+unset CHECKED_HEAD
 export EVENT_HEAD=$H
 unset FAILED_JOBS
 
@@ -90,7 +91,7 @@ wrote "report: AUTOSHIP_NOTIFY is mentioned" '^POST repos/o/app/issues/5/comment
 wrote "report: AUTOSHIP_HOLD_LABEL is added" '^POST repos/o/app/issues/7/labels labels\[\]=blocked$'
 wrote "report: AUTOSHIP_LABEL is removed" '^DELETE repos/o/app/issues/5/labels/go$'
 
-# report: a job cancelled while it ran (or timed out) is told; one cancelled before it started was replaced by a newer run
+# report: a job cancelled while it ran (or timed out) is told; one cancelled before it started is skipped
 base rc-ran;    is "report steward: tells a person when the job was cancelled after it started" 0 "check: told @o" report steward x cancelled
 wrote "report: a cancelled job is described as cancelled or timed out" '@o The steward job for pull request #7 was cancelled or timed out: '
 base rc-queued; json ${R}__actions__runs__100__jobs.json 'd["jobs"][1]["steps"]=[]'; is "report steward: nothing when the job was cancelled before it started" 0 "check: the steward job was cancelled before it started" report steward x cancelled
@@ -105,8 +106,10 @@ wrote "report: unreadable jobs write nothing" ""
 
 base rs-push
 json "${R}__pulls@state=open&head=o:x.json" 'd[0]["head"]["sha"]="feedface00"'
-is "report: a failed steward cannot hold a newer commit" 0 "check: pull request #7 has moved" report steward x failure
+CHECKED_HEAD=$H is "report: a failed steward cannot hold a newer commit" 0 "check: pull request #7 has moved" report steward x failure
 wrote "report: newer commit keeps its labels" ""
+is "report: missing steward output and a different event head notify the owner" 0 "check: told @o on #5" report steward x failure
+if grep -q '/labels' log; then echo "FAIL missing output changed labels"; fail=1; fi
 
 # report build: comment on the issue, hold it, take it out of the queue
 base rb-fail;   GITHUB_EVENT_NAME=issues is "report build: tells a person when the job failed" 0 "check: told @o on #5 and added the needs-you label to #5" report build 5 failure

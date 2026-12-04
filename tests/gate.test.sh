@@ -89,6 +89,14 @@ cp ${R}__commits__${H}.json "$tmp/commit.json"; echo '{"commit":{"message":"fix 
 if EVENT_HEAD=stale prepare_steward && grep -q '^refuse: the latest commit abc1234 has a \[skip ci\]' "$GITHUB_OUTPUT" && grep -qx 'run=1' "$GITHUB_OUTPUT"; then
   echo "ok   an event for an older commit still hands over a [skip ci] commit"
 else echo "FAIL stale workflow event with [skip ci]"; fail=1; fi
+# Report a timeout in this handoff using the SHA emitted by Prepare, while the event still refers to the older commit.
+checked=$(sed -n 's/^head=//p' "$GITHUB_OUTPUT")
+printf '[{"number":7,"head":{"sha":"%s"},"body":"Closes #5","labels":[]}]\n' "$H" >"$branch_lookup"
+echo '{"jobs":[{"conclusion":"cancelled","steps":[{"name":"Prepare"}]}]}' >${R}__actions__runs__100__jobs.json
+if GITHUB_RUN_ID=100 GITHUB_REPOSITORY=o/app EVENT_HEAD=stale CHECKED_HEAD="$checked" bash "$here/../bin/check.sh" report steward example cancelled &&
+   grep -q '^POST repos/o/app/issues/5/comments' log && grep -Fq 'POST repos/o/app/issues/7/labels labels[]=needs-you' log; then
+  echo "ok   a failed handoff reports and holds the commit examined by the gate"
+else echo "FAIL failed handoff on a stale event"; fail=1; fi
 cp "$tmp/commit.json" ${R}__commits__${H}.json
 
 lookup deadbeef
