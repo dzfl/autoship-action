@@ -5,7 +5,8 @@
 # Usage:
 #   bin/prepare.sh build   <issue number>   build job (an issue got the go label)
 #   bin/prepare.sh steward <branch>         steward job (a review or test workflow finished on a branch)
-# Needs GH_TOKEN (the workflow's GITHUB_TOKEN) and GITHUB_REPOSITORY. Writes to $GITHUB_OUTPUT:
+# Needs GH_TOKEN (the workflow's GITHUB_TOKEN) and GITHUB_REPOSITORY. EVENT_HEAD (steward) is the head SHA of the event
+# that started the job; the gate waits when the pull request has moved on from it. Writes to $GITHUB_OUTPUT:
 #   run=1         Claude should run (otherwise the job ends here)
 #   prompt        the prompt for Claude
 #   claude_args   the arguments for Claude Code (model and allowed tools)
@@ -77,7 +78,7 @@ steward() {
   IFS=$'\t' read -r pr head <<<"$snapshot"
   [ -n "$pr" ] || { echo "No open pull request for $branch (already merged or closed)."; return 0; }
   [ -n "$head" ] || { echo "Missing head SHA for pull request $pr" >&2; return 1; }
-  gate=$(bash "$here/bin/gate.sh" "$repo" "$pr" "$head" 2>&1) || rc=$?
+  gate=$(bash "$here/bin/gate.sh" "$repo" "$pr" "$head" "${EVENT_HEAD:-}" 2>&1) || rc=$?
   echo "$gate"
   line=$(grep -E '^(ok|wait|refuse|error):' <<<"$gate" | tail -n1)
   [ -n "$line" ] || line="error: the gate printed no result (exit code $rc)"
