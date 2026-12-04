@@ -80,9 +80,16 @@ if prepare_steward && grep -Fq -- "--match-head-commit $H" "$GITHUB_OUTPUT"; the
   echo "ok   the merge prompt uses the full SHA checked by the gate"
 else echo "FAIL steward merge SHA"; fail=1; fi
 
-if EVENT_HEAD=stale prepare_steward && ! grep -qx 'run=1' "$GITHUB_OUTPUT"; then
-  echo "ok   a stale workflow event skips the newer commit"
+if EVENT_HEAD=stale prepare_steward && grep -q '^wait: this event is for an older commit' "$GITHUB_OUTPUT" && ! grep -qx 'run=1' "$GITHUB_OUTPUT"; then
+  echo "ok   an event for an older commit waits for the checks on the latest commit"
 else echo "FAIL stale workflow event"; fail=1; fi
+
+# The latest commit stops every workflow, so no newer event comes: even an event for an older commit must hand over.
+cp ${R}__commits__${H}.json "$tmp/commit.json"; echo '{"commit":{"message":"fix [skip ci]"}}' >${R}__commits__${H}.json
+if EVENT_HEAD=stale prepare_steward && grep -q '^refuse: the latest commit abc1234 has a \[skip ci\]' "$GITHUB_OUTPUT" && grep -qx 'run=1' "$GITHUB_OUTPUT"; then
+  echo "ok   an event for an older commit still hands over a [skip ci] commit"
+else echo "FAIL stale workflow event with [skip ci]"; fail=1; fi
+cp "$tmp/commit.json" ${R}__commits__${H}.json
 
 lookup deadbeef
 if prepare_steward && grep -q '^wait: the pull request head changed' "$GITHUB_OUTPUT" && ! grep -qx 'run=1' "$GITHUB_OUTPUT"; then

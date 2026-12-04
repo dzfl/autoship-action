@@ -50,12 +50,9 @@ listed in the [releases](../../releases).
    The gate requires the named review to succeed. For other checks it inspects the results GitHub reports. A test workflow that never starts produces no check for the gate to inspect.
 4. Create the labels `claude` (go) and `needs-you` (waiting for a person).
 
-Keep the example workflow’s `run-name` when enabling the check job. Its title identifies the issue, or the steward branch and commit,
-so a cancelled job can recognize a newer run for the same work. If you customize the go label, update both the build condition and
-the label condition in `run-name`. The steward checks the commit from the triggering event and leaves a newer commit to its own checks.
-
-What the check cannot see: a job that never starts (your runner is offline) and a review workflow that never runs, since
-nothing of autoship runs then. If autoship is quiet for longer than your jobs take, look at the Actions tab.
+What the check cannot see: a job that never starts (your runner is offline), a review workflow that never runs, and a
+steward job that breaks right after it pushed a commit no workflow runs for (a `[skip ci]` style marker), since nothing of
+autoship runs then. If autoship is quiet for longer than your jobs take, look at the Actions tab.
 
 Claude's token (`claude[bot]`) is only issued for a workflow whose content matches the default branch, so merge the workflow
 files before trying it.

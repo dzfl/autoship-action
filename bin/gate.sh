@@ -2,7 +2,7 @@
 # autoship gate: decides whether a pull request may be merged, using only conditions a machine can check.
 # Anything that needs judgement is handed to a person instead.
 #
-# Usage: bin/gate.sh <owner/name> <PR number> [expected head SHA]
+# Usage: bin/gate.sh <owner/name> <PR number> [expected head SHA] [head SHA of the event that started the job]
 # Prints one line: "ok: …", "wait: …" or "refuse: …".
 # Exit codes: 0 = ok, 1 = refuse (hand over to a person), 2 = wait (review or checks still running), 3 = GitHub could not be reached.
 #
@@ -46,7 +46,7 @@ pages() { # <path (may contain ?)> <jq> [<count>]
   done
 }
 
-check() { # <repo> <PR> [expected head SHA]
+check() { # <repo> <PR> [expected head SHA] [head SHA of the event]
   local repo=$1 pr=$2 info state draft head base labels agents files f msg bad="" runs job failed_jobs="" pending="" failed="" review="" skipped="" found started st c n lines
 
   info=$(api "repos/$repo/pulls/$pr" --jq '.state, .draft, .head.sha, .base.ref, ([.labels[].name] | join(","))') || return 3
@@ -70,6 +70,10 @@ check() { # <repo> <PR> [expected head SHA]
   # A skip marker stops every workflow, so the review would never run. Hand over instead of waiting.
   msg=$(api "repos/$repo/commits/$head" --jq .commit.message) || return 3
   ! grep -Eiq "$skip_re" <<<"$msg" || { echo "refuse: the latest commit ${head:0:7} has a [skip ci] style marker, so the review does not run"; return 1; }
+  # An event for an older commit: the checks on the latest commit start the steward again, so leave it to them.
+  if [ -n "${4:-}" ] && [ "$head" != "$4" ]; then
+    echo "wait: this event is for an older commit; the checks on ${head:0:7} start the steward again"; return 2
+  fi
 
   # Is there a review workflow on the default branch? Without one the review never runs.
   found=""
@@ -118,7 +122,7 @@ check() { # <repo> <PR> [expected head SHA]
 main() {
   local repo=${1:-} pr=${2:-} rc=0
   [ -n "$repo" ] && [ -n "$pr" ] || { sed -n '5,6p' "$0" >&2; exit 64; }
-  check "$repo" "$pr" "${3:-}" || rc=$?
+  check "$repo" "$pr" "${3:-}" "${4:-}" || rc=$?
   exit "$rc"
 }
 

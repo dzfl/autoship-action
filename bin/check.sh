@@ -12,11 +12,13 @@
 #       A separate job that runs after build and steward (examples/autoship.yml). <result> is needs.<job>.result.
 #       For failure and cancelled (a timeout is one of them): comments on the issue (mentioning AUTOSHIP_NOTIFY), adds the
 #       hold label and removes the go label. Nothing happens when the issue or pull request is already waiting for a
-#       person, or when build left a pull request. When steward stopped after the pull request was merged or closed, it
-#       only comments. Its token needs issues: write, pull-requests: write and actions: read.
+#       person, when build left a pull request, when the pull request has moved to a newer commit, or when the job was
+#       cancelled before it started (a newer run took its place). When steward stopped after the pull request was merged
+#       or closed, it only comments. Its token needs issues: write, pull-requests: write and actions: read.
 # Exit codes: 0 = fine or reported, 1 = verify found that nothing moved, 3 = GitHub could not be reached.
 #
-# Needs GH_TOKEN and GITHUB_REPOSITORY. Settings (environment variables; defaults in brackets):
+# Needs GH_TOKEN and GITHUB_REPOSITORY. report also needs GITHUB_RUN_ID and, for steward, EVENT_HEAD (the head SHA of
+# the event that started the job). Settings (environment variables; defaults in brackets):
 #   AUTOSHIP_LABEL        go label [claude]
 #   AUTOSHIP_HOLD_LABEL   label that means "waiting for a person" [needs-you]
 #   AUTOSHIP_NOTIFY       who to mention [the repository owner]
@@ -107,7 +109,7 @@ tell() { # <number to comment on> <number to hold or ""> <issue or ""> <text>
 }
 
 report() {
-  local result=${1:?$usage} how rc=0 workflow created runs number title target="autoship $mode $arg" info pr head labels issue
+  local result=${1:?$usage} how rc=0 started info pr head labels issue
   local fields='.[0] // empty | .number, .head.sha, ([.labels[].name] | join(",")), ((.body // "") | [match("(?i)closes #([0-9]+)").captures[0].string] | first // "")'
   local url="${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-}"
   case $result in
@@ -115,17 +117,10 @@ report() {
     cancelled) how="was cancelled or timed out" ;; # a job that runs out of time ends as cancelled
     *) echo "check: the $mode job ended with $result; nothing to do"; return 0 ;;
   esac
-  # A cancelled job is often one that a newer run of this workflow replaced (same concurrency group). That run goes on.
+  # A job cancelled before it started was replaced by a newer run in its concurrency group. Nothing stopped: that run goes on.
   if [ "$result" = cancelled ]; then
-    if [ "$mode" = steward ]; then target+=" ${EVENT_HEAD:-}"; fi
-    info=$(api "repos/$repo/actions/runs/$GITHUB_RUN_ID" --jq '[.workflow_id, .created_at] | @tsv') || return 3
-    IFS=$'\t' read -r workflow created <<<"$info"
-    runs=$(api --paginate "repos/$repo/actions/workflows/$workflow/runs?event=$GITHUB_EVENT_NAME&created=%3E%3D$created&per_page=100" --jq '.workflow_runs[] | select(.status != "completed") | [.run_number, .display_title] | @tsv') || return 3
-    while IFS=$'\t' read -r number title; do
-      if [[ $number =~ ^[0-9]+$ ]] && [ "$number" -gt "$GITHUB_RUN_NUMBER" ] && [ "$title" = "$target" ]; then
-        echo "check: a newer run is handling $mode $arg; leaving it to that run"; return 0
-      fi
-    done <<<"$runs"
+    started=$(api "repos/$repo/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) > 0)] | length') || return 3
+    [ "$started" -gt 0 ] || { echo "check: the $mode job was cancelled before it started (a newer run took its place); nothing to do"; return 0; }
   fi
   case $mode in
     build)

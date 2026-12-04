@@ -12,7 +12,7 @@ export GITHUB_REPOSITORY=o/app GITHUB_RUN_ID=100 GITHUB_EVENT_NAME=workflow_run 
 fail=0
 R=repos__o__app
 H=abc1234567
-export EVENT_HEAD=$H GITHUB_RUN_NUMBER=10
+export EVENT_HEAD=$H
 unset FAILED_JOBS
 
 # Issue 5 has the go label and no pull request; pull request 7 (branch x) is open on the commit the gate checked
@@ -24,9 +24,8 @@ base() {
   echo '{"total_count":1,"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >${R}__commits__${H}__check-runs.json
   echo '[{"number":7,"head":{"sha":"abc1234567"},"labels":[],"body":"Summary\r\n\r\nCloses #5"}]' >"${R}__pulls@state=open&head=o:x.json"
   echo '[]' >"${R}__pulls@state=closed&head=o:x&sort=updated&direction=desc.json"
-  echo '{"workflow_id":8,"created_at":"2026-12-04T00:00:00Z"}' >${R}__actions__runs__100.json
-  runs="${R}__actions__workflows__8__runs@event=$GITHUB_EVENT_NAME&created=%3E%3D2026-12-04T00:00:00Z.json"
-  echo '{"workflow_runs":[]}' >"$runs"
+  # The jobs of this run: one was skipped, the other was cancelled while it ran (a timeout looks the same)
+  echo '{"jobs":[{"name":"build","conclusion":"skipped","steps":[]},{"name":"steward","conclusion":"cancelled","steps":[{"name":"Set up job"}]},{"name":"check","conclusion":null,"steps":[{"name":"Set up job"}]}]}' >${R}__actions__runs__100__jobs.json
 }
 json() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); exec(sys.argv[2]); json.dump(d,open(p,"w"))' "$@"; }
 open_pr='[{"head":{"ref":"claude/issue-5"},"body":"Closes #5"}]'
@@ -91,20 +90,18 @@ wrote "report: AUTOSHIP_NOTIFY is mentioned" '^POST repos/o/app/issues/5/comment
 wrote "report: AUTOSHIP_HOLD_LABEL is added" '^POST repos/o/app/issues/7/labels labels\[\]=blocked$'
 wrote "report: AUTOSHIP_LABEL is removed" '^DELETE repos/o/app/issues/5/labels/go$'
 
-# report: a cancelled job that a newer run replaced is left to that run
-base rc-alone;  is "report: tells a person when a job was cancelled and no other run is going" 0 "check: told @o" report steward x cancelled
+# report: a job cancelled while it ran (or timed out) is told; one cancelled before it started was replaced by a newer run
+base rc-ran;    is "report steward: tells a person when the job was cancelled after it started" 0 "check: told @o" report steward x cancelled
 wrote "report: a cancelled job is described as cancelled or timed out" '@o The steward job for pull request #7 was cancelled or timed out: '
-base rc-newer
-echo '{"workflow_runs":[{"run_number":11,"status":"queued","display_title":"autoship steward x abc1234567"}]}' >"$runs"
-is "report: newer run for the same branch and SHA takes over" 0 "check: a newer run" report steward x cancelled
-wrote "report: leaves a matching replacement alone" ""
-json "$runs" 'd["workflow_runs"][0]["run_number"]=9'
-is "report: older run cannot take over" 0 "check: told @o" report steward x cancelled
-json "$runs" 'd["workflow_runs"][0].update(run_number=11,display_title="autoship steward x stale")'
-is "report: run for an old SHA cannot take over" 0 "check: told @o" report steward x cancelled
-base rc-issue
-echo '{"workflow_runs":[{"run_number":11,"status":"queued","display_title":"autoship build 6"}]}' >"${R}__actions__workflows__8__runs@event=issues&created=%3E%3D2026-12-04T00:00:00Z.json"
-GITHUB_EVENT_NAME=issues is "report: build for another issue cannot take over" 0 "check: told @o" report build 5 cancelled
+base rc-queued; json ${R}__actions__runs__100__jobs.json 'd["jobs"][1]["steps"]=[]'; is "report steward: nothing when the job was cancelled before it started" 0 "check: the steward job was cancelled before it started" report steward x cancelled
+wrote "report steward: cancelled before the start writes nothing" ""
+base rc-build;  json ${R}__actions__runs__100__jobs.json 'd["jobs"][0].update(conclusion="cancelled"); d["jobs"][1].update(conclusion="skipped")'
+is "report build: nothing when the job was cancelled before it started (the issue keeps its go label)" 0 "check: the build job was cancelled before it started" report build 5 cancelled
+wrote "report build: cancelled before the start writes nothing" ""
+json ${R}__actions__runs__100__jobs.json 'd["jobs"][0]["steps"]=[{"name":"Set up job"}]'
+is "report build: tells a person when the job was cancelled after it started" 0 "check: told @o on #5 and added the needs-you label to #5" report build 5 cancelled
+base rc-api;    rm ${R}__actions__runs__100__jobs.json; is "report: exit 3 when the jobs of the run cannot be read" 3 "" report steward x cancelled
+wrote "report: unreadable jobs write nothing" ""
 
 base rs-push
 json "${R}__pulls@state=open&head=o:x.json" 'd[0]["head"]["sha"]="feedface00"'
