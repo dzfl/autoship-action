@@ -12,6 +12,7 @@ issue + label "claude"
                           ok      → merges and reports on the issue
                           Important finding / failed test → fixes and pushes (up to 4 commits), and the loop repeats
                           anything else → stops and mentions you on the issue (label "needs-you")
+  └─ check    only when build or steward did not finish (failed, timed out, cancelled): mentions you on the issue
 ```
 
 Only one issue is worked on at a time per repository. When one finishes or stops, the next labelled issue starts.
@@ -24,6 +25,10 @@ Only one issue is worked on at a time per repository. When one finishes or stops
   commit, and it has no Important findings. It runs outside Claude; Claude only sees its one-line result.
 - **Claude** does the parts that need judgement: implementing, deciding whether a finding is right, finding the cause of a
   failing test, and writing reports.
+- **The check** (`bin/check.sh`) keeps an issue from stopping silently. After Claude finishes, it looks at whether something
+  moved (a pull request or a question after build; merged, a fix pushed, a check started again or handed to you after
+  steward) and fails the job if nothing did. A separate job then tells you on the issue when build or steward did not
+  finish. It also runs outside Claude, so it still works when Claude's token has expired.
 - **Your repository** decides how to test (`AGENTS.md`), what the review looks for (`REVIEW.md`), and where jobs run.
 
 autoship is a GitHub Action. Pin a version (`@v1`, or a commit SHA for the strictest setup); new versions are
@@ -45,6 +50,9 @@ listed in the [releases](../../releases).
    The gate requires the named review to succeed. For other checks it inspects the results GitHub reports. A test workflow that never starts produces no check for the gate to inspect.
 4. Create the labels `claude` (go) and `needs-you` (waiting for a person).
 
+What the check cannot see: a job that never starts (your runner is offline) and a review workflow that never runs, since
+nothing of autoship runs then. If autoship is quiet for longer than your jobs take, look at the Actions tab.
+
 Claude's token (`claude[bot]`) is only issued for a workflow whose content matches the default branch, so merge the workflow
 files before trying it.
 
@@ -54,8 +62,9 @@ Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 
 | Input | Default | Meaning |
 |---|---|---|
-| `job` | (required) | `build` or `steward` |
-| `claude_code_oauth_token` | (required) | Claude Code OAuth token |
+| `job` | (required) | `build`, `steward` or `check` |
+| `claude_code_oauth_token` | (required for `build` and `steward`) | Claude Code OAuth token |
+| `result` | none | `check` only: the result of the build or steward job (`needs.<job>.result`) |
 | `model` | `opus` | model for Claude |
 | `merge_marker` | `^(- )?autoship-merge: allow[[:space:]]*$` | the line in `AGENTS.md` that allows automatic merging |
 | `review_check` | `claude-review` | name of the review job |
@@ -64,7 +73,7 @@ Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 | `hold_label` | `needs-you` | label that means "waiting for a person" |
 | `notify` | the repository owner | who to mention when autoship stops |
 | `related_token` | none | read token to clone the repositories listed in `.github/related-repos` into `~/repos/<name>` |
-| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate) |
+| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate, the check) |
 
 Claude writes in the language the issue is written in.
 
@@ -72,14 +81,15 @@ Claude writes in the language the issue is written in.
 
 | Path | What it is |
 |---|---|
-| `action.yml` | the action: prepares the job, runs Claude, shows denied tool calls |
+| `action.yml` | the action: prepares the job, runs Claude, shows denied tool calls, checks that something moved |
 | `bin/prepare.sh` | prepares a job: checks whether another pull request is in progress, runs the gate, builds the prompt and the allowed tools |
 | `bin/gate.sh` | the gate |
+| `bin/check.sh` | the check: fails a job that left nothing behind, and tells a person when a job did not finish |
 | `bin/next.sh` | starts the next labelled issue |
 | `bin/denials.sh` | prints the tool calls Claude was not allowed to make (the action hides its output by default) |
 | `prompts/` | instructions for Claude (build, steward) |
 | `examples/` | workflow files to copy |
-| `tests/` | tests (`bash tests/gate.test.sh`) |
+| `tests/` | tests (`for t in tests/*.test.sh; do bash "$t"; done`) |
 
 ## License
 

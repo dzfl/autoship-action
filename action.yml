@@ -7,13 +7,16 @@ branding:
 
 inputs:
   job:
-    description: "build (an issue got the go label) or steward (a review or test workflow finished on an autoship branch)"
+    description: "build (an issue got the go label), steward (a review or test workflow finished on an autoship branch) or check (build or steward did not finish; tell a person)"
     required: true
   claude_code_oauth_token:
-    description: "Claude Code OAuth token (`claude setup-token`)"
-    required: true
+    description: "Claude Code OAuth token (`claude setup-token`). Needed for build and steward"
+    default: ""
+  result:
+    description: "check only: the result of the build or steward job (`needs.<job>.result`)"
+    default: ""
   github_token:
-    description: "The workflow's token. Used outside Claude to find pull requests and run the gate (it needs checks:read)"
+    description: "The workflow's token. Used outside Claude to find pull requests, run the gate (it needs checks:read) and, in the check job, to comment and change labels (issues:write, pull-requests:write, actions:read)"
     default: ${{ github.token }}
   model:
     description: "Model for Claude"
@@ -43,8 +46,29 @@ inputs:
 runs:
   using: composite
   steps:
+    # Check job: build or steward did not finish. Runs outside Claude; the steps below are skipped
+    - name: Check
+      if: inputs.job == 'check'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        EVENT: ${{ github.event_name }}
+        ISSUE: ${{ github.event.issue.number }}
+        BRANCH: ${{ github.event.workflow_run.head_branch }}
+        RESULT: ${{ inputs.result }}
+        AUTOSHIP_LABEL: ${{ inputs.label }}
+        AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}
+        AUTOSHIP_NOTIFY: ${{ inputs.notify }}
+      run: |
+        [ -n "$AUTOSHIP_NOTIFY" ] || unset AUTOSHIP_NOTIFY
+        case $EVENT in
+          issues) bash "$GITHUB_ACTION_PATH/bin/check.sh" report build "$ISSUE" "$RESULT" ;;
+          workflow_run) bash "$GITHUB_ACTION_PATH/bin/check.sh" report steward "$BRANCH" "$RESULT" ;;
+          *) echo "check: nothing to do for the $EVENT event" ;;
+        esac
     - name: Prepare
       id: prep
+      if: inputs.job != 'check'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github_token }}
@@ -89,3 +113,21 @@ runs:
       if: always() && steps.prep.outputs.run == '1'
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/bin/denials.sh"
+    # Claude finished without an error: make sure something moved, so that a silent stop becomes a failed job
+    - name: Verify
+      if: steps.prep.outputs.run == '1'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        JOB: ${{ inputs.job }}
+        ISSUE: ${{ github.event.issue.number }}
+        PR: ${{ steps.prep.outputs.pr }}
+        HEAD: ${{ steps.prep.outputs.head }}
+        RESULT: ${{ steps.prep.outputs.result }}
+        AUTOSHIP_LABEL: ${{ inputs.label }}
+        AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}
+      run: |
+        case $JOB in
+          build) bash "$GITHUB_ACTION_PATH/bin/check.sh" verify build "$ISSUE" ;;
+          steward) bash "$GITHUB_ACTION_PATH/bin/check.sh" verify steward "$PR" "$HEAD" "$RESULT" ;;
+        esac

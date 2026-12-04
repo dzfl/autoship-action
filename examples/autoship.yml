@@ -56,3 +56,23 @@ jobs:
           job: steward
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # merge_marker: '^(- )?autoship-merge: allow[[:space:]]*$'
+
+  # Check: build or steward did not finish (it failed, timed out or was cancelled). Tell a person on the issue and add the
+  # hold label, so the issue does not stop silently. Runs outside Claude, and only when one of them did not finish.
+  check:
+    needs: [build, steward]
+    if: >-
+      always() &&
+      (needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
+      needs.steward.result == 'failure' || needs.steward.result == 'cancelled')
+    runs-on: [self-hosted] # EDIT: same as above, or ubuntu-latest (it then still runs when your own runner is what broke)
+    timeout-minutes: 5
+    permissions:
+      issues: write # comment on the issue and change its labels
+      pull-requests: write # add the hold label to the pull request
+      actions: read # see whether a newer run took over a cancelled job
+    steps:
+      - uses: dzfl/autoship-action@v1
+        with:
+          job: check
+          result: ${{ github.event_name == 'issues' && needs.build.result || needs.steward.result }}
