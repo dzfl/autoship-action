@@ -98,8 +98,6 @@ Claude は、issue が書かれている言語で書きます。
 | `examples/` | 写して使うワークフローのファイル |
 | `tests/` | テスト（`for t in tests/*.test.sh; do bash "$t"; done`） |
 
-`README.ja.md` は `README.md` の日本語訳です。片方を変えるときは、同じ pull request でもう片方も変えてください。`tests/readme.test.sh` が、見出しの数と、設定・ファイルの表の項目が一致することを確かめます。
-
 ## ライセンス
 
 MIT

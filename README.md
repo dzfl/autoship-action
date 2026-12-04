@@ -96,8 +96,6 @@ Claude writes in the language the issue is written in.
 | `examples/` | workflow files to copy |
 | `tests/` | tests (`for t in tests/*.test.sh; do bash "$t"; done`) |
 
-`README.ja.md` is the Japanese translation of this file. Change both in the same pull request; `tests/readme.test.sh` checks that their headings and the entries of the Settings and Files tables match.
-
 ## License
 
 MIT
