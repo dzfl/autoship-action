@@ -12,7 +12,7 @@ issue + label "claude"
        └─ your review workflow (/code-review) and test workflow run
             └─ steward  the gate checks the pull request (outside Claude), then Claude
                           ok      → merges and reports on the issue
-                          failed test (first time) → reruns the failed jobs once, without Claude
+                          failed test (first time) → reruns the failed jobs of that workflow run once, without Claude
                           Important finding / failed test again → fixes and pushes (up to 4 commits), and the loop repeats
                           anything else → stops and mentions you on the issue (label "needs-you")
   └─ check    only when build or steward did not finish (failed, timed out, cancelled): mentions you on the issue
@@ -29,7 +29,7 @@ Only one issue is worked on at a time per repository. When Claude finishes or ha
 - **Claude** does the parts that need judgement: implementing, deciding whether a finding is right, finding the cause of a
   failing test, and writing reports.
 - **The check** (`bin/check.sh`) keeps an issue from stopping silently. After Claude finishes, it looks at whether something
-  moved (a pull request or a question after build; merged, a fix pushed, a check started again or handed to you after
+  moved (a pull request or a question after build; merged, a fix pushed or handed to you after
   steward) and fails the job if nothing did. A separate job then tells you on the issue when build or steward did not
   finish. It also runs outside Claude, so it still works when Claude's token has expired.
 - **Your repository** decides how to test (`AGENTS.md`), what the review looks for (`REVIEW.md`), and where jobs run.

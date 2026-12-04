@@ -6,13 +6,14 @@
 #   bin/prepare.sh build   <issue number>   build job (an issue got the go label)
 #   bin/prepare.sh steward <branch>         steward job (a review or test workflow finished on a branch)
 # Needs GH_TOKEN (the workflow's GITHUB_TOKEN) and GITHUB_REPOSITORY. EVENT_HEAD (steward) is the head SHA of the event
-# that started the job; the gate waits when the pull request has moved on from it. Writes to $GITHUB_OUTPUT:
+# that started the job; the gate waits when the pull request has moved on from it. EVENT_RUN (steward) is the id of the
+# workflow run whose end started the job. Writes to $GITHUB_OUTPUT:
 #   run=1         Claude should run (otherwise the job ends here)
 #   prompt        the prompt for Claude
 #   claude_args   the arguments for Claude Code (model and allowed tools)
 #   pr, result, head   (steward) the pull request, the gate's line, the commit the gate checked
-# When the gate says checks failed and the failed GitHub Actions jobs are on their first attempt, the steward reruns them
-# once with GH_TOKEN (needs actions: write) and Claude does not run; the rerun starts the steward again when it finishes.
+# When the gate says checks failed and the failed jobs of the run EVENT_RUN are on their first attempt, the steward reruns
+# them once with GH_TOKEN (needs actions: write) and Claude does not run; the rerun starts the steward again when it finishes.
 #
 # Settings (environment variables; defaults in brackets):
 #   AUTOSHIP_MODEL         model for Claude [opus]
@@ -74,22 +75,24 @@ build() {
   put claude_args "--model $model --allowedTools \"Bash(gh pr create:*),$common_tools\""
 }
 
-# Rerun the failed GitHub Actions jobs once. Succeeds only when every failed job was on its first attempt and the rerun
-# started; otherwise Claude looks at the failure (a second failure, a check that is not an Actions job, or no permission).
+# Rerun the failed jobs of the run that started this job (EVENT_RUN), once. Only that run is rerun: its end is known to
+# start the steward again, while a run of a workflow that autoship.yml does not list would end without anyone looking.
+# Succeeds only when that run has failed jobs, all on their first attempt, and the rerun started; otherwise Claude looks
+# at the failure (a second failure, a failure in another run, a check that is not an Actions job, or no permission).
 rerun_once() {
-  local jobs job info run attempt runs="" r
+  local jobs job info run attempt mine=""
+  [ -n "${EVENT_RUN:-}" ] || return 1
   [ -f "$out" ] && jobs=$(sed -n 's/^failed_jobs=//p' "$out" | tail -n1) || jobs=""
-  [ -n "$jobs" ] || return 1
   for job in $jobs; do
     info=$(gh api "repos/$repo/actions/jobs/$job" --jq '[.run_id, .run_attempt] | @tsv') || return 1
     IFS=$'\t' read -r run attempt <<<"$info"
+    [ "$run" = "$EVENT_RUN" ] || continue
     [ "$attempt" = 1 ] || return 1
-    [[ " $runs " == *" $run "* ]] || runs+=" $run"
+    mine=1
   done
-  for r in $runs; do
-    gh api -X POST "repos/$repo/actions/runs/$r/rerun-failed-jobs" --silent || { echo "Could not rerun run $r; Claude looks at the failure."; return 1; }
-  done
-  echo "Reran the failed jobs once (run$runs); this job starts again when they finish."
+  [ -n "$mine" ] || return 1
+  gh api -X POST "repos/$repo/actions/runs/$EVENT_RUN/rerun-failed-jobs" --silent || { echo "Could not rerun run $EVENT_RUN; Claude looks at the failure."; return 1; }
+  echo "Reran the failed jobs of run $EVENT_RUN once; this job starts again when they finish."
 }
 
 steward() {

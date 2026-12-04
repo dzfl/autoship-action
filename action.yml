@@ -19,7 +19,7 @@ inputs:
     description: "check only: checked_head output of the steward job"
     default: ""
   github_token:
-    description: "The workflow's token. Used outside Claude to find pull requests, run the gate (it needs checks:read) and, in the check job, to comment and change labels (issues:write, pull-requests:write, actions:read)"
+    description: "The workflow's token. Used outside Claude to find pull requests, run the gate (it needs checks:read), rerun failed jobs once in the steward job (actions:write; without it Claude looks at every failure) and, in the check job, to comment and change labels (issues:write, pull-requests:write, actions:read)"
     default: ${{ github.token }}
   model:
     description: "Model for Claude"
@@ -85,6 +85,7 @@ runs:
         JOB: ${{ inputs.job }}
         ISSUE: ${{ github.event.issue.number }}
         EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}
+        EVENT_RUN: ${{ github.event.workflow_run.id }}
         BRANCH: ${{ github.event.workflow_run.head_branch }}
         AUTOSHIP_MODEL: ${{ inputs.model }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
@@ -137,7 +138,6 @@ runs:
         ISSUE: ${{ github.event.issue.number }}
         PR: ${{ steps.prep.outputs.pr }}
         HEAD: ${{ steps.prep.outputs.head }}
-        FAILED_JOBS: ${{ steps.prep.outputs.failed_jobs }}
         RESULT: ${{ steps.prep.outputs.result }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
         AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}
