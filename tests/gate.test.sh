@@ -84,4 +84,19 @@ lookup deadbeef
 if prepare_steward && grep -q '^wait: the pull request head changed' "$GITHUB_OUTPUT" && ! grep -qx 'run=1' "$GITHUB_OUTPUT"; then
   echo "ok   a head change between lookup and gate waits for the new checks"
 else echo "FAIL steward head changed"; fail=1; fi
+
+# A push lands right after the gate read the pull request. The merge prompt must still name the commit the gate checked.
+N=feedface00
+mkdir "$tmp/push"
+cat >"$tmp/push/gh" <<EOF
+#!/bin/sh
+python3 "$here/fake-gh.py" "\$@"; rc=\$?
+case " \$* " in *" repos/o/app/pulls/7 "*) echo '{"state":"open","draft":false,"head":{"sha":"$N"},"base":{"ref":"main"},"labels":[]}' >"\$FAKE_GH/${R}__pulls__7.json" ;; esac
+exit \$rc
+EOF
+chmod +x "$tmp/push/gh"
+base pushed; git init -q; lookup "$H"
+if PATH="$tmp/push:$PATH" prepare_steward && grep -Fq -- "--match-head-commit $H" "$FAKE_GH/output" && grep -Fq "\"sha\":\"$N\"" ${R}__pulls__7.json; then
+  echo "ok   a push right after the gate's read does not change the SHA in the merge prompt"
+else echo "FAIL steward push after gate"; fail=1; fi
 exit $fail
