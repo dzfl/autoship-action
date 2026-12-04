@@ -55,9 +55,8 @@ setup_workspace() {
 common_tools='Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh api:*),Bash(gh run list:*),Bash(gh run view:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(bash .github/scripts/*),Bash(.github/scripts/*),Bash(bash .autoship/bin/next.sh:*),Edit,Write,Read,Glob,Grep'
 
 build() {
-  local issue=$1 busy dep hold_json
-  hold_json=$(jq -cn --arg label "$hold" '$label')
-  busy=$(gh api "repos/$repo/pulls?state=open&per_page=100" --jq "[.[] | select((.head.ref | startswith(\"claude/\")) and ([.labels[].name] | index($hold_json) | not))] | length")
+  local issue=$1 busy dep
+  busy=$(AUTOSHIP_HOLD_LABEL=$hold gh api "repos/$repo/pulls?state=open&per_page=100" --jq '[.[] | select((.head.ref | startswith("claude/")) and ([.labels[].name] | index(env.AUTOSHIP_HOLD_LABEL) | not))] | length')
   if [ "$busy" -gt 0 ]; then echo "A pull request is still in progress; bin/next.sh starts this issue later."; return 0; fi
   setup_workspace
   if [ -n "${AUTOSHIP_RELATED_TOKEN:-}" ] && [ -f .github/related-repos ]; then

@@ -1,5 +1,5 @@
-# The build prompt puts the owning issue on the final nonblank line of the PR body.
+# The issue a pull request belongs to: the last line of its body that is only "Closes #<number>".
+# The build prompt ends the body with that line; Claude Code may add a line of its own after it.
 def issue_footer:
-  (.body // "") |
-  [capture("(?:^|\\n)[ \\t]*Closes[ \\t]+#(?<issue>[1-9][0-9]*)[ \\t\\r\\n]*\\z"; "i").issue] |
-  first // "";
+  [(.body // "") | split("\n")[] | capture("^[ \\t]*Closes[ \\t]+#(?<issue>[1-9][0-9]*)[ \\t\\r]*$"; "i").issue] |
+  last // "";

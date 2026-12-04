@@ -82,6 +82,12 @@ base rs-footer
 json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]="Earlier: Closes #12\r\n\r\nCloses #5\r\n\r\n"'
 is "report uses the final issue footer" 0 "check: told @o on #5" report steward x failure
 wrote "report dequeues the issue named in the footer" '^DELETE repos/o/app/issues/5/labels/claude$'
+base rs-trailer
+json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]="Summary\n\nCloses #5\n\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n"'
+is "report: a line added after the footer does not hide the issue" 0 "check: told @o on #5" report steward x failure
+base rs-two
+json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]="Closes #12\n\ntext\n\ncloses #5  \r\n"'
+is "report: the last footer line wins" 0 "check: told @o on #5" report steward x failure
 base rs-prose
 json "${R}__pulls@state=open&head=o:x.json" 'd[0]["body"]="The template said Closes #12"'
 is "an inline reference alone reports to the PR" 0 "check: told @o on #7" report steward x failure
@@ -120,6 +126,8 @@ is "report: missing steward output and a different event head notify the owner" 
 if grep -q '/labels' log; then echo "FAIL missing output changed labels"; fail=1; fi
 
 # report build: comment on the issue, hold it, take it out of the queue
+base rs-label; out=$(AUTOSHIP_LABEL='自動 go' bash "$check" report steward x failure 2>/dev/null)
+wrote "report: a go label with spaces and non-ASCII characters is encoded in the URL" '^DELETE repos/o/app/issues/5/labels/%E8%87%AA%E5%8B%95%20go$'
 base rb-fail;   GITHUB_EVENT_NAME=issues is "report build: tells a person when the job failed" 0 "check: told @o on #5 and added the needs-you label to #5" report build 5 failure
 wrote "report build: comments on the issue" '^POST repos/o/app/issues/5/comments body=\*\*\[autoship\]\*\* @o The build job for this issue failed before opening a pull request'
 wrote "report build: adds the hold label and removes the go label" '^POST repos/o/app/issues/5/labels labels\[\]=needs-you$'; grep -q '^DELETE repos/o/app/issues/5/labels/claude$' log || { echo "FAIL report build: go label not removed"; fail=1; }
@@ -134,6 +142,9 @@ is "report: a retry completes when go is already absent" 0 "check: told @o" repo
 base queue
 echo '[{"head":{"ref":"claude/task"},"labels":[{"name":"needs input"}],"body":"Example: Closes #5\n\nCloses #12"}]' >${R}__pulls@state=open.json
 is "build verification ignores earlier references" 1 "error:" verify build 5
+echo '[{"head":{"ref":"claude/task"},"labels":[],"body":"Summary\n\nCloses #5\n\nGenerated with Claude Code"}]' >${R}__pulls@state=open.json
+is "verify build: fine when a line follows the footer" 0 "" verify build 5
+echo '[{"head":{"ref":"claude/task"},"labels":[{"name":"needs input"}],"body":"Example: Closes #5\n\nCloses #12"}]' >${R}__pulls@state=open.json
 echo '[{"number":12,"labels":[]},{"number":3,"labels":[{"name":"needs input"}]},{"number":5,"labels":[]}]' >"${R}__issues@state=open&labels=ship%20it&sort=created&direction=asc.json"
 if AUTOSHIP_LABEL='ship it' AUTOSHIP_HOLD_LABEL='needs input' bash "$here/../bin/next.sh" o/app &&
    grep -Fxq 'DELETE repos/o/app/issues/5/labels/ship%20it' log &&

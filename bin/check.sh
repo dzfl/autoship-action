@@ -29,7 +29,9 @@ action=${1:?$usage}
 mode=${2:?$usage}
 arg=${3:?$usage}
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
-footer=$(cat "$(dirname "${BASH_SOURCE[0]}")/issue-footer.jq")
+here=$(dirname "${BASH_SOURCE[0]}")
+footer=$(cat "$here/issue-footer.jq")
+. "$here/urlencode.sh"
 go=${AUTOSHIP_LABEL:-claude}
 hold=${AUTOSHIP_HOLD_LABEL:-needs-you}
 notify=${AUTOSHIP_NOTIFY:-${repo%%/*}}
@@ -99,7 +101,7 @@ tell() { # <number to comment on> <number to hold or ""> <issue or ""> <text>
   [ -n "$2" ] || { echo "check: told @$notify on #$1"; return 0; }
   if [ -n "$3" ]; then
     local encoded labels
-    encoded=$(jq -nr --arg label "$go" '$label | @uri')
+    encoded=$(urlencode "$go")
     if ! gh api -X DELETE "repos/$repo/issues/$3/labels/$encoded" --silent; then
       labels=$(api "repos/$repo/issues/$3" --jq '[.labels[].name] | join(",")') || return 3
       if has "$labels" "$go"; then echo "error: issue #$3 still has the $go label" >&2; return 3; fi
