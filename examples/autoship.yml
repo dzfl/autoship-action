@@ -18,7 +18,7 @@ permissions:
   checks: read # the gate reads check results (Claude's token cannot, so the gate runs outside Claude)
   statuses: read
   id-token: write # get Claude's token
-  actions: write # rerun failed jobs once, outside Claude (with read only, Claude looks at every failure)
+  actions: read
 
 jobs:
   # Build: an issue got the go label. Implement it and open a pull request.
@@ -47,6 +47,14 @@ jobs:
     timeout-minutes: 60
     outputs:
       checked_head: ${{ steps.autoship.outputs.checked_head }}
+    permissions: # the workflow's permissions plus actions: write (a job-level block does not inherit the workflow's)
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+      statuses: read
+      id-token: write
+      actions: write # rerun failed jobs once, outside Claude (with read only, Claude looks at every failure)
     concurrency:
       group: autoship-pr-${{ github.event.workflow_run.head_branch }}
     steps:
