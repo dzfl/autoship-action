@@ -109,6 +109,9 @@ runs:
     - name: Claude
       if: steps.prep.outputs.run == '1'
       uses: anthropics/claude-code-action@v1
+      env:
+        AUTOSHIP_LABEL: ${{ inputs.label }}
+        AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}
       with:
         claude_code_oauth_token: ${{ inputs.claude_code_oauth_token }}
         bot_id: "209825114" # claude[bot]. The action's default (41898282) is github-actions[bot], which would become the commit author
