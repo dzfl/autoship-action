@@ -29,6 +29,9 @@ action=${1:?$usage}
 mode=${2:?$usage}
 arg=${3:?$usage}
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
+here=$(dirname "${BASH_SOURCE[0]}")
+footer=$(cat "$here/issue-footer.jq")
+. "$here/urlencode.sh"
 go=${AUTOSHIP_LABEL:-claude}
 hold=${AUTOSHIP_HOLD_LABEL:-needs-you}
 notify=${AUTOSHIP_NOTIFY:-${repo%%/*}}
@@ -45,8 +48,8 @@ build_moved() { # <issue>
   [ "$state" = open ] || return 0
   # Claude asked a question (hold label on, go label off). A hold label left from an earlier question does not count.
   if has "$labels" "$hold" && ! has "$labels" "$go"; then return 0; fi
-  prs=$(api "repos/$repo/pulls?state=open&per_page=100" --jq '.[] | select(.head.ref | startswith("claude/")) | .body // ""') || return 3
-  grep -Eiq "closes #$1\\b" <<<"$prs"
+  prs=$(api "repos/$repo/pulls?state=open&per_page=100" --jq "$footer "'.[] | select(.head.ref | startswith("claude/")) | issue_footer') || return 3
+  grep -Fxq -- "$1" <<<"$prs"
 }
 
 # Did the steward job leave the pull request merged, changed, being checked again, or in a person's hands?
@@ -98,7 +101,7 @@ tell() { # <number to comment on> <number to hold or ""> <issue or ""> <text>
   [ -n "$2" ] || { echo "check: told @$notify on #$1"; return 0; }
   if [ -n "$3" ]; then
     local encoded labels
-    encoded=$(jq -nr --arg label "$go" '$label | @uri')
+    encoded=$(urlencode "$go")
     if ! gh api -X DELETE "repos/$repo/issues/$3/labels/$encoded" --silent; then
       labels=$(api "repos/$repo/issues/$3" --jq '[.labels[].name] | join(",")') || return 3
       if has "$labels" "$go"; then echo "error: issue #$3 still has the $go label" >&2; return 3; fi
@@ -110,7 +113,7 @@ tell() { # <number to comment on> <number to hold or ""> <issue or ""> <text>
 
 report() {
   local result=${1:?$usage} how rc=0 started info pr head labels issue
-  local fields='.[0] // empty | .number, .head.sha, ([.labels[].name] | join(",")), ((.body // "") | [match("(?i)closes #([0-9]+)").captures[0].string] | first // "")'
+  local fields="$footer "'.[0] // empty | .number, .head.sha, ([.labels[].name] | join(",")), issue_footer'
   local url="${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-}"
   case $result in
     failure) how="failed" ;;

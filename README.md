@@ -2,7 +2,7 @@
 
 Add a label to an issue, and Claude takes it all the way: implements it, opens a pull request, answers the review,
 fixes failing tests, merges when it is safe, and reports back on the issue. Everything runs in GitHub Actions with
-[anthropics/claude-code-action](https://github.com/anthropics/claude-code-action), and everything is posted as `claude[bot]`.
+[anthropics/claude-code-action](https://github.com/anthropics/claude-code-action), which posts implementation and review updates as `claude[bot]`. The failure notification uses the workflow token (normally `github-actions[bot]`).
 
 ```
 issue + label "claude"
@@ -15,7 +15,7 @@ issue + label "claude"
   └─ check    only when build or steward did not finish (failed, timed out, cancelled): mentions you on the issue
 ```
 
-Only one issue is worked on at a time per repository. When one finishes or stops, the next labelled issue starts.
+Only one issue is worked on at a time per repository. When Claude finishes or hands an issue to a person, it starts the next labelled issue. If the separate check job reports a failure, restart the queue by removing and re-adding the go label on a waiting issue.
 
 ## What decides what
 
@@ -38,7 +38,7 @@ listed in the [releases](../../releases).
 
 1. Install the [Claude GitHub App](https://github.com/apps/claude) on the repository and add the secret
    `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
-2. Copy [`examples/autoship.yml`](examples/autoship.yml) and [`examples/review.yml`](examples/review.yml) to
+2. On a self-hosted runner, make sure `gh` is on the PATH. Copy [`examples/autoship.yml`](examples/autoship.yml) and [`examples/review.yml`](examples/review.yml) to
    `.github/workflows/`, and edit the lines marked `EDIT` (runner, workflow names). A self-hosted runner is recommended:
    jobs can be long, and it does not use hosted minutes.
 3. Add this line to `AGENTS.md` if autoship may merge on its own (without it, autoship stops before merging and asks you):
@@ -88,6 +88,7 @@ Claude writes in the language the issue is written in.
 | `bin/gate.sh` | the gate |
 | `bin/check.sh` | the check: fails a job that left nothing behind, and tells a person when a job did not finish |
 | `bin/next.sh` | starts the next labelled issue |
+| `bin/issue-footer.jq`, `bin/urlencode.sh` | shared by the scripts: which issue a pull request belongs to, and label names in URLs |
 | `bin/denials.sh` | prints the tool calls Claude was not allowed to make (the action hides its output by default) |
 | `prompts/` | instructions for Claude (build, steward) |
 | `examples/` | workflow files to copy |

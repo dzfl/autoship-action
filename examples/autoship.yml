@@ -1,5 +1,5 @@
 # autoship: add the go label (claude) to an issue, and Claude implements it, opens a pull request, takes care of the review
-# and the tests, merges when the gate allows it, and reports on the issue. Everything is posted as claude[bot].
+# and the tests, merges when the gate allows it, and reports on the issue. Claude posts as claude[bot]. The check job uses the workflow token.
 # Copy this file to .github/workflows/autoship.yml and adjust the lines marked "EDIT".
 # Claude's token (claude[bot]) is only issued for a workflow whose content matches the default branch.
 name: autoship

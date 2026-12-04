@@ -56,7 +56,7 @@ common_tools='Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(g
 
 build() {
   local issue=$1 busy dep
-  busy=$(gh api "repos/$repo/pulls?state=open&per_page=100" --jq "[.[] | select((.head.ref | startswith(\"claude/\")) and ([.labels[].name] | index(\"$hold\") | not))] | length")
+  busy=$(AUTOSHIP_HOLD_LABEL=$hold gh api "repos/$repo/pulls?state=open&per_page=100" --jq '[.[] | select((.head.ref | startswith("claude/")) and ([.labels[].name] | index(env.AUTOSHIP_HOLD_LABEL) | not))] | length')
   if [ "$busy" -gt 0 ]; then echo "A pull request is still in progress; bin/next.sh starts this issue later."; return 0; fi
   setup_workspace
   if [ -n "${AUTOSHIP_RELATED_TOKEN:-}" ] && [ -f .github/related-repos ]; then
