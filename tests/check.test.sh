@@ -12,6 +12,9 @@ export GITHUB_REPOSITORY=o/app GITHUB_RUN_ID=100 GITHUB_EVENT_NAME=workflow_run 
 fail=0
 R=repos__o__app
 H=abc1234567
+unset CHECKED_HEAD
+export EVENT_HEAD=$H
+unset FAILED_JOBS
 
 # Issue 5 has the go label and no pull request; pull request 7 (branch x) is open on the commit the gate checked
 base() {
@@ -20,9 +23,10 @@ base() {
   echo '[]' >${R}__pulls@state=open.json
   echo '{"state":"open","head":{"sha":"'$H'"},"labels":[]}' >${R}__pulls__7.json
   echo '{"total_count":1,"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' >${R}__commits__${H}__check-runs.json
-  echo '[{"number":7,"labels":[],"body":"Summary\r\n\r\nCloses #5"}]' >"${R}__pulls@state=open&head=o:x.json"
+  echo '[{"number":7,"head":{"sha":"abc1234567"},"labels":[],"body":"Summary\r\n\r\nCloses #5"}]' >"${R}__pulls@state=open&head=o:x.json"
   echo '[]' >"${R}__pulls@state=closed&head=o:x&sort=updated&direction=desc.json"
-  echo '{"workflow_runs":[{"id":100,"event":"workflow_run","name":"autoship","status":"in_progress"},{"id":90,"event":"workflow_run","name":"autoship","status":"completed"}]}' >${R}__actions__runs.json
+  # The jobs of this run: one was skipped, the other was cancelled while it ran (a timeout looks the same)
+  echo '{"jobs":[{"name":"build","conclusion":"skipped","steps":[]},{"name":"steward","conclusion":"cancelled","steps":[{"name":"Set up job"}]},{"name":"check","conclusion":null,"steps":[{"name":"Set up job"}]}]}' >${R}__actions__runs__100__jobs.json
 }
 json() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); exec(sys.argv[2]); json.dump(d,open(p,"w"))' "$@"; }
 open_pr='[{"head":{"ref":"claude/issue-5"},"body":"Closes #5"}]'
@@ -52,7 +56,16 @@ base vs-ok;     is "verify steward: fails when the gate said ok and the pull req
 base vs-merged; json ${R}__pulls__7.json 'd["state"]="closed"'; is "verify steward: fine when merged or closed" 0 "" verify steward 7 $H "ok: fine"
 base vs-hold;   json ${R}__pulls__7.json 'd["labels"]=[{"name":"needs-you"}]'; is "verify steward: fine when handed to a person" 0 "" verify steward 7 $H "refuse: x"
 base vs-pushed; json ${R}__pulls__7.json 'd["head"]["sha"]="feedface00"'; is "verify steward: fine when a fix was pushed" 0 "" verify steward 7 $H "refuse: x"
-base vs-rerun;  json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(status="queued",conclusion=None)'; is "verify steward: fine when a check was started again" 0 "" verify steward 7 $H "refuse: checks failed"
+base vs-rerun
+echo '{"run_id":42,"run_attempt":1,"name":"test"}' >${R}__actions__jobs__17.json
+echo '{"run_attempt":2}' >${R}__actions__runs__42.json
+echo '{"jobs":[{"name":"test","status":"completed"}]}' >${R}__actions__runs__42__attempts__2__jobs.json
+reason='refuse: checks failed (test (failure))'
+FAILED_JOBS=17 is "verify steward: sees a fast rerun of the failed job" 0 "" verify steward 7 "$H" "$reason"
+echo '{"jobs":[{"name":"other"}]}' >${R}__actions__runs__42__attempts__2__jobs.json
+FAILED_JOBS=17 is "verify steward: retry of a different job in the run does not count" 1 "error:" verify steward 7 "$H" "$reason"
+json ${R}__commits__${H}__check-runs.json 'd["check_runs"].append({"status":"queued","name":"other"})'
+is "verify steward: unrelated check cannot excuse a missing handoff" 1 "error:" verify steward 7 "$H" "refuse: AGENTS.md"
 base vs-okrun;  json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(status="queued",conclusion=None)'; is "verify steward: a running check does not excuse a merge that did not happen" 1 "error:" verify steward 7 $H "ok: fine"
 base vs-none;   is "verify steward: fails when the gate refused and nothing changed" 1 "error:" verify steward 7 $H "refuse: checks failed (test (failure))"
 
@@ -78,12 +91,25 @@ wrote "report: AUTOSHIP_NOTIFY is mentioned" '^POST repos/o/app/issues/5/comment
 wrote "report: AUTOSHIP_HOLD_LABEL is added" '^POST repos/o/app/issues/7/labels labels\[\]=blocked$'
 wrote "report: AUTOSHIP_LABEL is removed" '^DELETE repos/o/app/issues/5/labels/go$'
 
-# report: a cancelled job that a newer run replaced is left to that run
-base rc-alone;  is "report: tells a person when a job was cancelled and no other run is going" 0 "check: told @o" report steward x cancelled
+# report: a job cancelled while it ran (or timed out) is told; one cancelled before it started is skipped
+base rc-ran;    is "report steward: tells a person when the job was cancelled after it started" 0 "check: told @o" report steward x cancelled
 wrote "report: a cancelled job is described as cancelled or timed out" '@o The steward job for pull request #7 was cancelled or timed out: '
-base rc-newer;  json ${R}__actions__runs.json 'd["workflow_runs"].append({"id":101,"event":"workflow_run","name":"autoship","status":"queued"})'; is "report: leaves a cancelled job to a newer run of this workflow" 0 "check: the steward job was cancelled and run 101" report steward x cancelled; wrote "report: cancelled with a newer run writes nothing" ""
-base rc-other;  json ${R}__actions__runs.json 'd["workflow_runs"].append({"id":101,"event":"pull_request","name":"Review","status":"in_progress"})'; is "report: runs of other workflows do not count" 0 "check: told @o" report steward x cancelled
-base rf-newer;  json ${R}__actions__runs.json 'd["workflow_runs"].append({"id":101,"event":"workflow_run","name":"autoship","status":"queued"})'; is "report: a failed job is told even when a newer run is going" 0 "check: told @o" report steward x failure
+base rc-queued; json ${R}__actions__runs__100__jobs.json 'd["jobs"][1]["steps"]=[]'; is "report steward: nothing when the job was cancelled before it started" 0 "check: the steward job was cancelled before it started" report steward x cancelled
+wrote "report steward: cancelled before the start writes nothing" ""
+base rc-build;  json ${R}__actions__runs__100__jobs.json 'd["jobs"][0].update(conclusion="cancelled"); d["jobs"][1].update(conclusion="skipped")'
+is "report build: nothing when the job was cancelled before it started (the issue keeps its go label)" 0 "check: the build job was cancelled before it started" report build 5 cancelled
+wrote "report build: cancelled before the start writes nothing" ""
+json ${R}__actions__runs__100__jobs.json 'd["jobs"][0]["steps"]=[{"name":"Set up job"}]'
+is "report build: tells a person when the job was cancelled after it started" 0 "check: told @o on #5 and added the needs-you label to #5" report build 5 cancelled
+base rc-api;    rm ${R}__actions__runs__100__jobs.json; is "report: exit 3 when the jobs of the run cannot be read" 3 "" report steward x cancelled
+wrote "report: unreadable jobs write nothing" ""
+
+base rs-push
+json "${R}__pulls@state=open&head=o:x.json" 'd[0]["head"]["sha"]="feedface00"'
+CHECKED_HEAD=$H is "report: a failed steward cannot hold a newer commit" 0 "check: pull request #7 has moved" report steward x failure
+wrote "report: newer commit keeps its labels" ""
+is "report: missing steward output and a different event head notify the owner" 0 "check: told @o on #5" report steward x failure
+if grep -q '/labels' log; then echo "FAIL missing output changed labels"; fail=1; fi
 
 # report build: comment on the issue, hold it, take it out of the queue
 base rb-fail;   GITHUB_EVENT_NAME=issues is "report build: tells a person when the job failed" 0 "check: told @o on #5 and added the needs-you label to #5" report build 5 failure
@@ -91,4 +117,10 @@ wrote "report build: comments on the issue" '^POST repos/o/app/issues/5/comments
 wrote "report build: adds the hold label and removes the go label" '^POST repos/o/app/issues/5/labels labels\[\]=needs-you$'; grep -q '^DELETE repos/o/app/issues/5/labels/claude$' log || { echo "FAIL report build: go label not removed"; fail=1; }
 base rb-pr;     echo "$open_pr" >${R}__pulls@state=open.json; is "report build: nothing when a pull request is open (autoship goes on from there)" 0 "check: issue #5 is closed, waiting" report build 5 failure; wrote "report build: with a pull request writes nothing" ""
 base rb-apierr; rm ${R}__issues__5.json; is "report build: exit 3 when GitHub cannot be reached" 3 "" report build 5 failure
+base rb-delete
+touch "DELETE_${R}__issues__5__labels__claude.fail"
+is "report: deletion failed with go still present" 3 "" report build 5 failure
+if grep -q 'labels\[\]=needs-you' log; then echo "FAIL premature hold"; fail=1; fi
+json ${R}__issues__5.json 'd["labels"]=[]'
+is "report: a retry completes when go is already absent" 0 "check: told @o" report build 5 failure
 exit $fail

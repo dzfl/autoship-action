@@ -15,6 +15,9 @@ inputs:
   result:
     description: "check only: the result of the build or steward job (`needs.<job>.result`)"
     default: ""
+  checked_head:
+    description: "check only: checked_head output of the steward job"
+    default: ""
   github_token:
     description: "The workflow's token. Used outside Claude to find pull requests, run the gate (it needs checks:read) and, in the check job, to comment and change labels (issues:write, pull-requests:write, actions:read)"
     default: ${{ github.token }}
@@ -43,6 +46,11 @@ inputs:
     description: "Optional read token used to clone the repositories listed in .github/related-repos into ~/repos/<name>"
     default: ""
 
+outputs:
+  checked_head:
+    description: "Pull request head passed to the steward gate"
+    value: ${{ steps.prep.outputs.head }}
+
 runs:
   using: composite
   steps:
@@ -54,8 +62,10 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         EVENT: ${{ github.event_name }}
         ISSUE: ${{ github.event.issue.number }}
+        EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}
         BRANCH: ${{ github.event.workflow_run.head_branch }}
         RESULT: ${{ inputs.result }}
+        CHECKED_HEAD: ${{ inputs.checked_head }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
         AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}
         AUTOSHIP_NOTIFY: ${{ inputs.notify }}
@@ -74,6 +84,7 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         JOB: ${{ inputs.job }}
         ISSUE: ${{ github.event.issue.number }}
+        EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}
         BRANCH: ${{ github.event.workflow_run.head_branch }}
         AUTOSHIP_MODEL: ${{ inputs.model }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
@@ -123,6 +134,7 @@ runs:
         ISSUE: ${{ github.event.issue.number }}
         PR: ${{ steps.prep.outputs.pr }}
         HEAD: ${{ steps.prep.outputs.head }}
+        FAILED_JOBS: ${{ steps.prep.outputs.failed_jobs }}
         RESULT: ${{ steps.prep.outputs.result }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
         AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}

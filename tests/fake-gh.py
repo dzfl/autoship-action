@@ -26,7 +26,7 @@ while i < len(a):
         raw = raw or "raw" in a[i + 1]; i += 2
     elif x in ("-f", "-F"):
         fields.append(a[i + 1]); i += 2
-    elif x == "--silent":
+    elif x in ("--silent", "--paginate"):
         i += 1
     elif x.startswith("-"):
         sys.exit("fake gh: unknown option " + x)

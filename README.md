@@ -50,8 +50,9 @@ listed in the [releases](../../releases).
    The gate requires the named review to succeed. For other checks it inspects the results GitHub reports. A test workflow that never starts produces no check for the gate to inspect.
 4. Create the labels `claude` (go) and `needs-you` (waiting for a person).
 
-What the check cannot see: a job that never starts (your runner is offline) and a review workflow that never runs, since
-nothing of autoship runs then. If autoship is quiet for longer than your jobs take, look at the Actions tab.
+What the check cannot see: a job that never starts (your runner is offline), a review workflow that never runs, and a
+steward job that breaks right after it pushed a commit no workflow runs for (a `[skip ci]` style marker), since nothing of
+autoship runs then. If autoship is quiet for longer than your jobs take, look at the Actions tab.
 
 Claude's token (`claude[bot]`) is only issued for a workflow whose content matches the default branch, so merge the workflow
 files before trying it.
@@ -65,6 +66,7 @@ Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 | `job` | (required) | `build`, `steward` or `check` |
 | `claude_code_oauth_token` | (required for `build` and `steward`) | Claude Code OAuth token |
 | `result` | none | `check` only: the result of the build or steward job (`needs.<job>.result`) |
+| `checked_head` | none | `check` only: pass the steward job’s `checked_head` output as shown in the example workflow. If the output is missing and the PR head differs from the event, the check only comments. |
 | `model` | `opus` | model for Claude |
 | `merge_marker` | `^(- )?autoship-merge: allow[[:space:]]*$` | the line in `AGENTS.md` that allows automatic merging |
 | `review_check` | `claude-review` | name of the review job |
