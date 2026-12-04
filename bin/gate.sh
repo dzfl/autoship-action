@@ -2,7 +2,7 @@
 # autoship gate: decides whether a pull request may be merged, using only conditions a machine can check.
 # Anything that needs judgement is handed to a person instead.
 #
-# Usage: bin/gate.sh <owner/name> <PR number>
+# Usage: bin/gate.sh <owner/name> <PR number> [expected head SHA]
 # Prints one line: "ok: …", "wait: …" or "refuse: …".
 # Exit codes: 0 = ok, 1 = refuse (hand over to a person), 2 = wait (review or checks still running), 3 = GitHub could not be reached.
 #
@@ -46,12 +46,15 @@ pages() { # <path (may contain ?)> <jq> [<count>]
   done
 }
 
-check() { # <repo> <PR>
+check() { # <repo> <PR> [expected head SHA]
   local repo=$1 pr=$2 info state draft head base labels agents files f msg bad="" runs pending="" failed="" review="" skipped="" found started st c n lines
 
   info=$(api "repos/$repo/pulls/$pr" --jq '.state, .draft, .head.sha, .base.ref, ([.labels[].name] | join(","))') || return 3
   { read -r state; read -r draft; read -r head; read -r base; read -r labels; } <<<"$info"
   [ "$state" = open ] || { echo "refuse: the pull request is not open ($state)"; return 1; }
+  if [ -n "${3:-}" ] && [ "$head" != "$3" ]; then
+    echo "wait: the pull request head changed; waiting for checks on the new commit"; return 2
+  fi
   [ "$draft" = false ] || { echo "refuse: the pull request is a draft"; return 1; }
   [[ ,$labels, != *,$hold_label,* ]] || { echo "refuse: the pull request has the $hold_label label"; return 1; }
 
@@ -101,13 +104,13 @@ check() { # <repo> <PR>
   n=$(grep -Ec "$important_re" <<<"$lines" || true)
   [ "$n" -eq 0 ] || { echo "refuse: the review of the latest commit ${head:0:7} has $n Important finding(s)"; return 1; }
 
-  echo "ok: ${head:0:7} has no Important findings, all checks passed, and AGENTS.md allows merging"
+  echo "ok: ${head:0:7} has no Important findings, reported checks have no failures, and AGENTS.md allows merging"
 }
 
 main() {
   local repo=${1:-} pr=${2:-} rc=0
   [ -n "$repo" ] && [ -n "$pr" ] || { sed -n '5,6p' "$0" >&2; exit 64; }
-  check "$repo" "$pr" || rc=$?
+  check "$repo" "$pr" "${3:-}" || rc=$?
   exit "$rc"
 }
 

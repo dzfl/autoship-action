@@ -72,14 +72,15 @@ build() {
 }
 
 steward() {
-  local branch=$1 pr rc=0 gate line head
-  pr=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" --jq '.[0].number // empty')
+  local branch=$1 snapshot pr rc=0 gate line head
+  snapshot=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" --jq '.[] | [.number, .head.sha] | @tsv')
+  IFS=$'\t' read -r pr head <<<"$snapshot"
   [ -n "$pr" ] || { echo "No open pull request for $branch (already merged or closed)."; return 0; }
-  gate=$(bash "$here/bin/gate.sh" "$repo" "$pr" 2>&1) || rc=$?
+  [ -n "$head" ] || { echo "Missing head SHA for pull request $pr" >&2; return 1; }
+  gate=$(bash "$here/bin/gate.sh" "$repo" "$pr" "$head" 2>&1) || rc=$?
   echo "$gate"
   line=$(grep -E '^(ok|wait|refuse|error):' <<<"$gate" | tail -n1)
   [ -n "$line" ] || line="error: the gate printed no result (exit code $rc)"
-  head=$(gh api "repos/$repo/pulls/$pr" --jq .head.sha)
   { echo "pr=$pr"; echo "head=$head"; } >>"$out"
   put result "$line"
   [[ $line != wait:* ]] || { echo "Waiting; this job starts again when the next review or test finishes."; return 0; }

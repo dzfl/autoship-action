@@ -65,4 +65,23 @@ base summary;     json ${R}__issues__7__comments.json 'd.append({"user":{"login"
 base own;         json ${R}__issues__7__comments.json 'd.append({"user":{"login":"claude[bot]"},"created_at":"2026-12-02T10:01:00Z","body":"**[Steward]** fixed\nImportant was right"}); d.append({"user":{"login":"claude[bot]"},"created_at":"2026-12-02T10:02:00Z","body":"**Claude finished @o\x27s task**\nImportant: talk"})'; is "Important in autoship's own comments does not count" 0 "ok:"
 base skipci;      echo '{"commit":{"message":"fix\n\n[Skip CI]"}}' >${R}__commits__${H}.json; is "refuse right away with a [skip ci] style marker" 1 "refuse: the latest commit abc1234 has a [skip ci]"
 base apierr;      rm ${R}__pulls__7__files.json; is "exit 3 when GitHub cannot be reached" 3 ""
+# Exercise the gate through the steward, using the same GitHub responses.
+base steward
+branch_lookup="${R}__pulls@state=open&head=o:example.json"
+lookup() { printf '[{"number":7,"head":{"sha":"%s"}}]\n' "$1" >"$branch_lookup"; }
+prepare_steward() {
+  export GITHUB_OUTPUT="$FAKE_GH/output"
+  : >"$GITHUB_OUTPUT"
+  GIT_CONFIG_GLOBAL="$FAKE_GH/gitconfig" GITHUB_REPOSITORY=o/app bash "$here/../bin/prepare.sh" steward example
+}
+git init -q
+lookup "$H"
+if prepare_steward && grep -Fq -- "--match-head-commit $H" "$GITHUB_OUTPUT"; then
+  echo "ok   the merge prompt uses the full SHA checked by the gate"
+else echo "FAIL steward merge SHA"; fail=1; fi
+
+lookup deadbeef
+if prepare_steward && grep -q '^wait: the pull request head changed' "$GITHUB_OUTPUT" && ! grep -qx 'run=1' "$GITHUB_OUTPUT"; then
+  echo "ok   a head change between lookup and gate waits for the new checks"
+else echo "FAIL steward head changed"; fail=1; fi
 exit $fail

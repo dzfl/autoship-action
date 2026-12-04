@@ -20,7 +20,7 @@ Only one issue is worked on at a time per repository. When one finishes or stops
 
 - **The gate** (`bin/gate.sh`) decides whether a pull request may be merged, using only conditions a machine can check:
   the repository's `AGENTS.md` allows automatic merging, no file that sets rules or permissions is touched
-  (`AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `.claude/`, `.github/workflows/`), all checks passed, the review ran on the latest
+  (`AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `.claude/`, `.github/workflows/`), reported checks have no failures, the review ran on the latest
   commit, and it has no Important findings. It runs outside Claude; Claude only sees its one-line result.
 - **Claude** does the parts that need judgement: implementing, deciding whether a finding is right, finding the cause of a
   failing test, and writing reports.
@@ -41,6 +41,8 @@ listed in the [releases](../../releases).
    - autoship-merge: allow
    ```
    Also write how to run the tests there, for example `.github/scripts/test.sh`.
+   If a test must run before every merge, make its check required in the target branch’s protection rules or ruleset.
+   The gate requires the named review to succeed. For other checks it inspects the results GitHub reports. A test workflow that never starts produces no check for the gate to inspect.
 4. Create the labels `claude` (go) and `needs-you` (waiting for a person).
 
 Claude's token (`claude[bot]`) is only issued for a workflow whose content matches the default branch, so merge the workflow
