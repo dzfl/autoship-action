@@ -18,7 +18,7 @@ permissions:
   checks: read # the gate reads check results (Claude's token cannot, so the gate runs outside Claude)
   statuses: read
   id-token: write # get Claude's token
-  actions: read
+  actions: write # rerun failed jobs once, outside Claude (with read only, Claude looks at every failure)
 
 jobs:
   # Build: an issue got the go label. Implement it and open a pull request.

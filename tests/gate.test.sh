@@ -123,4 +123,22 @@ json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(conclusion=
 if prepare_steward && grep -qx 'failed_jobs=17' "$GITHUB_OUTPUT"; then
   echo "ok   failed Actions job identity reaches the verify step"
 else echo "FAIL missing failed job identity"; fail=1; fi
+# A failed Actions job on its first attempt is rerun once outside Claude; a second failure goes to Claude.
+rerun_case() { # <name> <attempt>
+  base "$1"; git init -q; lookup "$H"
+  json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(conclusion="failure",app={"slug":"github-actions"},details_url="https://github.com/o/app/actions/runs/42/job/17")'
+  echo '{"run_id":42,"run_attempt":'"$2"'}' >${R}__actions__jobs__17.json
+}
+rerun_case rerun1 1
+if prepare_steward >/dev/null && ! grep -qx 'run=1' "$GITHUB_OUTPUT" && grep -qx 'POST repos/o/app/actions/runs/42/rerun-failed-jobs' log; then
+  echo "ok   a failed job on its first attempt is rerun once, without Claude"
+else echo "FAIL first failure rerun"; fail=1; fi
+rerun_case rerun2 2
+if prepare_steward >/dev/null && grep -qx 'run=1' "$GITHUB_OUTPUT" && ! grep -qs 'rerun-failed-jobs' log; then
+  echo "ok   a job that failed again after its rerun goes to Claude"
+else echo "FAIL second failure"; fail=1; fi
+rerun_case rerundeny 1; : >POST_${R}__actions__runs__42__rerun-failed-jobs.fail
+if prepare_steward >/dev/null && grep -qx 'run=1' "$GITHUB_OUTPUT"; then
+  echo "ok   when the rerun cannot start (no permission), Claude looks at the failure"
+else echo "FAIL rerun refused"; fail=1; fi
 exit $fail

@@ -12,7 +12,8 @@ issue + label "claude"
        └─ your review workflow (/code-review) and test workflow run
             └─ steward  the gate checks the pull request (outside Claude), then Claude
                           ok      → merges and reports on the issue
-                          Important finding / failed test → fixes and pushes (up to 4 commits), and the loop repeats
+                          failed test (first time) → reruns the failed jobs once, without Claude
+                          Important finding / failed test again → fixes and pushes (up to 4 commits), and the loop repeats
                           anything else → stops and mentions you on the issue (label "needs-you")
   └─ check    only when build or steward did not finish (failed, timed out, cancelled): mentions you on the issue
 ```
@@ -77,7 +78,7 @@ Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 | `hold_label` | `needs-you` | label that means "waiting for a person" |
 | `notify` | the repository owner | who to mention when autoship stops |
 | `related_token` | none | read token to clone the repositories listed in `.github/related-repos` into `~/repos/<name>` |
-| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate, the check) |
+| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate, rerunning failed jobs once, the check). Rerunning needs `actions: write` |
 
 Claude writes in the language the issue is written in.
 

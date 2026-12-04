@@ -14,7 +14,8 @@ issue + ラベル "claude"
        └─ あなたのレビューのワークフロー（/code-review）とテストのワークフローが動く
             └─ steward  ゲートが pull request を確かめ（Claude の外で）、そのあと Claude が
                           ok      → マージして issue に報告する
-                          Important の指摘 / テストの失敗 → 直して push する（4 コミットまで）。これを繰り返す
+                          テストの失敗（1 回目） → 失敗したジョブを 1 回だけ再実行する（Claude は動かない）
+                          Important の指摘 / テストの再度の失敗 → 直して push する（4 コミットまで）。これを繰り返す
                           それ以外 → 止まって、issue であなたに知らせる（ラベル "needs-you"）
   └─ check    build か steward が終わらなかったとき（失敗・時間切れ・取り消し）だけ動き、issue であなたに知らせる
 ```
@@ -79,7 +80,7 @@ Claude のトークン（`claude[bot]`）は、内容が既定のブランチと
 | `hold_label` | `needs-you` | 「人を待っている」を表すラベル |
 | `notify` | リポジトリの所有者 | autoship が止まったときに宛名にする相手 |
 | `related_token` | なし | `.github/related-repos` に書いたリポジトリを `~/repos/<name>` に取ってくるための読み取り用トークン |
-| `github_token` | `github.token` | Claude の外で使うトークン（pull request を探す、ゲート、check） |
+| `github_token` | `github.token` | Claude の外で使うトークン（pull request を探す、ゲート、失敗したジョブの 1 回だけの再実行、check）。再実行には `actions: write` が要る |
 
 Claude は、issue が書かれている言語で書きます。
 

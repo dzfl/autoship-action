@@ -11,6 +11,8 @@
 #   prompt        the prompt for Claude
 #   claude_args   the arguments for Claude Code (model and allowed tools)
 #   pr, result, head   (steward) the pull request, the gate's line, the commit the gate checked
+# When the gate says checks failed and the failed GitHub Actions jobs are on their first attempt, the steward reruns them
+# once with GH_TOKEN (needs actions: write) and Claude does not run; the rerun starts the steward again when it finishes.
 #
 # Settings (environment variables; defaults in brackets):
 #   AUTOSHIP_MODEL         model for Claude [opus]
@@ -72,6 +74,24 @@ build() {
   put claude_args "--model $model --allowedTools \"Bash(gh pr create:*),$common_tools\""
 }
 
+# Rerun the failed GitHub Actions jobs once. Succeeds only when every failed job was on its first attempt and the rerun
+# started; otherwise Claude looks at the failure (a second failure, a check that is not an Actions job, or no permission).
+rerun_once() {
+  local jobs job info run attempt runs="" r
+  [ -f "$out" ] && jobs=$(sed -n 's/^failed_jobs=//p' "$out" | tail -n1) || jobs=""
+  [ -n "$jobs" ] || return 1
+  for job in $jobs; do
+    info=$(gh api "repos/$repo/actions/jobs/$job" --jq '[.run_id, .run_attempt] | @tsv') || return 1
+    IFS=$'\t' read -r run attempt <<<"$info"
+    [ "$attempt" = 1 ] || return 1
+    [[ " $runs " == *" $run "* ]] || runs+=" $run"
+  done
+  for r in $runs; do
+    gh api -X POST "repos/$repo/actions/runs/$r/rerun-failed-jobs" --silent || { echo "Could not rerun run $r; Claude looks at the failure."; return 1; }
+  done
+  echo "Reran the failed jobs once (run$runs); this job starts again when they finish."
+}
+
 steward() {
   local branch=$1 snapshot pr rc=0 gate line head
   snapshot=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" --jq '.[] | [.number, .head.sha] | @tsv')
@@ -85,10 +105,11 @@ steward() {
   { echo "pr=$pr"; echo "head=$head"; } >>"$out"
   put result "$line"
   [[ $line != wait:* ]] || { echo "Waiting; this job starts again when the next review or test finishes."; return 0; }
+  if [[ $line == "refuse: checks failed ("* ]] && rerun_once; then return 0; fi
   setup_workspace
   echo run=1 >>"$out"
   put prompt "$(render "$here/prompts/steward.md" PR="$pr" REPO="$repo" RESULT="$line" HEAD="$head" NOTIFY="$notify" LABEL="$label" HOLD_LABEL="$hold" REVIEW_BOT="${AUTOSHIP_REVIEW_BOT:-claude[bot]}")"
-  put claude_args "--model $model --allowedTools \"Bash(gh pr merge:*),Bash(gh pr edit:*),Bash(gh pr comment:*),Bash(gh run rerun:*),$common_tools\""
+  put claude_args "--model $model --allowedTools \"Bash(gh pr merge:*),Bash(gh pr edit:*),Bash(gh pr comment:*),$common_tools\""
 }
 
 case $mode in
