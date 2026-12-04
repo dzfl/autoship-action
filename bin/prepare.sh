@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prepares one autoship job before Claude runs. Called from the repository's workflow (see examples/autoship.yml),
-# from the repository's working folder, with this repository cloned at .autoship/.
+# Prepares one autoship job before Claude runs. Called by action.yml from the repository's working folder.
+# Links this action at .autoship so Claude can run .autoship/bin/next.sh.
 #
 # Usage:
 #   bin/prepare.sh build   <issue number>   build job (an issue got the go label)
@@ -47,7 +47,8 @@ render() { # <file> NAME=value…
 setup_workspace() {
   git config --global user.name 'claude[bot]'
   git config --global user.email '209825114+claude[bot]@users.noreply.github.com'
-  printf '%s\n' .autoship/ .autoship-body.md >>"$(git rev-parse --git-dir)/info/exclude"
+  printf '%s\n' .autoship .autoship/ .autoship-body.md >>"$(git rev-parse --git-dir)/info/exclude"
+  [ -e .autoship ] || ln -s "$here" .autoship
 }
 
 common_tools='Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh api:*),Bash(gh run list:*),Bash(gh run view:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(bash .github/scripts/*),Bash(.github/scripts/*),Bash(bash .autoship/bin/next.sh:*),Edit,Write,Read,Glob,Grep'

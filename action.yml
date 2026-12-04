@@ -1,0 +1,91 @@
+name: autoship
+description: Label an issue and Claude implements it, answers the review, fixes failing tests, merges when safe, and reports back, as claude[bot].
+author: autoship-action contributors
+branding:
+  icon: git-merge
+  color: orange
+
+inputs:
+  job:
+    description: "build (an issue got the go label) or steward (a review or test workflow finished on an autoship branch)"
+    required: true
+  claude_code_oauth_token:
+    description: Claude Code OAuth token (`claude setup-token`)
+    required: true
+  github_token:
+    description: The workflow's token. Used outside Claude to find pull requests and run the gate (it needs checks:read)
+    default: ${{ github.token }}
+  model:
+    description: Model for Claude
+    default: opus
+  label:
+    description: The go label
+    default: claude
+  hold_label:
+    description: The label that means "waiting for a person"
+    default: needs-you
+  notify:
+    description: Who to mention when autoship stops (default: the repository owner)
+    default: ""
+  merge_marker:
+    description: Regex for the line in AGENTS.md (default branch) that allows automatic merging
+    default: '^(- )?autoship-merge: allow[[:space:]]*$'
+  review_check:
+    description: Name of the review job (the check run that runs /code-review)
+    default: claude-review
+  review_bot:
+    description: Login that posts review findings
+    default: claude[bot]
+  related_token:
+    description: Optional read token used to clone the repositories listed in .github/related-repos into ~/repos/<name>
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare
+      id: prep
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        JOB: ${{ inputs.job }}
+        ISSUE: ${{ github.event.issue.number }}
+        BRANCH: ${{ github.event.workflow_run.head_branch }}
+        AUTOSHIP_MODEL: ${{ inputs.model }}
+        AUTOSHIP_LABEL: ${{ inputs.label }}
+        AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}
+        AUTOSHIP_NOTIFY: ${{ inputs.notify }}
+        AUTOSHIP_MERGE_MARKER: ${{ inputs.merge_marker }}
+        AUTOSHIP_REVIEW_CHECK: ${{ inputs.review_check }}
+        AUTOSHIP_REVIEW_BOT: ${{ inputs.review_bot }}
+        AUTOSHIP_RELATED_TOKEN: ${{ inputs.related_token }}
+      run: |
+        [ -n "$AUTOSHIP_NOTIFY" ] || unset AUTOSHIP_NOTIFY
+        case $JOB in
+          build) bash "$GITHUB_ACTION_PATH/bin/prepare.sh" build "$ISSUE" ;;
+          steward) bash "$GITHUB_ACTION_PATH/bin/prepare.sh" steward "$BRANCH" ;;
+          *) echo "job must be build or steward (got: $JOB)" >&2; exit 64 ;;
+        esac
+    # Projects with .node-version get Node, so Claude can run their tests
+    - uses: actions/setup-node@v4
+      if: steps.prep.outputs.run == '1' && hashFiles('.node-version') != ''
+      with:
+        node-version-file: .node-version
+    - name: Claude
+      if: steps.prep.outputs.run == '1'
+      uses: anthropics/claude-code-action@v1
+      with:
+        claude_code_oauth_token: ${{ inputs.claude_code_oauth_token }}
+        bot_id: "209825114" # claude[bot]. The action's default (41898282) is github-actions[bot], which would become the commit author
+        label_trigger: ${{ inputs.label }}
+        track_progress: ${{ inputs.job == 'build' }} # build: show progress in one comment on the issue
+        allowed_bots: claude[bot] # next.sh re-adds labels with Claude's token, and the steward is started by reviews of claude[bot]'s pull requests
+        additional_permissions: |
+          actions: read
+        prompt: ${{ steps.prep.outputs.prompt }}
+        claude_args: ${{ steps.prep.outputs.claude_args }}
+    # The action hides Claude's output by default; show only the tool calls that were refused
+    - name: Show denied tool calls
+      if: always() && steps.prep.outputs.run == '1'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/bin/denials.sh"
