@@ -97,16 +97,17 @@ inspect() { # <branch>
 # start autoship again, while a run of a workflow that autoship.yml does not list would end without anyone looking.
 # Succeeds only when that run has failed jobs, all on their first attempt, and the rerun started; otherwise the steward
 # job goes on and Claude looks at the failure (a second failure, a failure in another run, a check that is not an Actions
-# job, or no permission).
+# job, or no permission). A cancelled or timed out job is not rerun: a run cancelled by a newer one (cancel-in-progress)
+# would cancel that newer run in turn.
 rerun_once() {
-  local jobs job info run attempt mine=""
+  local jobs job info run attempt conclusion mine=""
   [ -n "${EVENT_RUN:-}" ] || return 1
   [ -f "$out" ] && jobs=$(sed -n 's/^failed_jobs=//p' "$out" | tail -n1) || jobs=""
   for job in $jobs; do
-    info=$(gh api "repos/$repo/actions/jobs/$job" --jq '[.run_id, .run_attempt] | @tsv') || return 1
-    IFS=$'\t' read -r run attempt <<<"$info"
+    info=$(gh api "repos/$repo/actions/jobs/$job" --jq '[.run_id, .run_attempt, .conclusion] | @tsv') || return 1
+    IFS=$'\t' read -r run attempt conclusion <<<"$info"
     [ "$run" = "$EVENT_RUN" ] || continue
-    [ "$attempt" = 1 ] || return 1
+    [ "$attempt" = 1 ] && [ "$conclusion" = failure ] || return 1
     mine=1
   done
   [ -n "$mine" ] || return 1

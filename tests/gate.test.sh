@@ -131,10 +131,10 @@ prepare_rerun() {
   GITHUB_REPOSITORY=o/app bash "$here/../bin/prepare.sh" rerun example
 }
 reran() { grep -qx 'reran=true' "$GITHUB_OUTPUT"; }
-rerun_case() { # <name> <attempt>
+rerun_case() { # <name> <attempt> [conclusion of the job]
   base "$1"; lookup "$H"
   json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(conclusion="failure",app={"slug":"github-actions"},details_url="https://github.com/o/app/actions/runs/42/job/17")'
-  echo '{"run_id":42,"run_attempt":'"$2"'}' >${R}__actions__jobs__17.json
+  echo '{"run_id":42,"run_attempt":'"$2"',"conclusion":"'"${3:-failure}"'"}' >${R}__actions__jobs__17.json
 }
 rerun_case rerun1 1
 if EVENT_RUN=42 prepare_rerun >/dev/null && reran && ! grep -qx 'run=1' "$GITHUB_OUTPUT" && grep -qx 'POST repos/o/app/actions/runs/42/rerun-failed-jobs' log && [ ! -e .autoship ]; then
@@ -156,10 +156,16 @@ else echo "FAIL rerun of another run"; fail=1; fi
 # Failures in both: only the run that started the job is rerun.
 rerun_case rerunboth 1
 json ${R}__commits__${H}__check-runs.json 'd["check_runs"].append(dict(name="lint",status="completed",conclusion="failure",app={"slug":"github-actions"},details_url="https://github.com/o/app/actions/runs/43/job/18"))'
-echo '{"run_id":43,"run_attempt":1}' >${R}__actions__jobs__18.json
+echo '{"run_id":43,"run_attempt":1,"conclusion":"failure"}' >${R}__actions__jobs__18.json
 if EVENT_RUN=42 prepare_rerun >/dev/null && reran && [ "$(grep -c 'rerun-failed-jobs' log)" = 1 ] && grep -qx 'POST repos/o/app/actions/runs/42/rerun-failed-jobs' log; then
   echo "ok   rerun: with failures in two runs, only the run that started the job is rerun"
 else echo "FAIL rerun with two runs"; fail=1; fi
+# A cancelled job is not rerun (a run cancelled by a newer one would cancel that newer run in turn).
+rerun_case reruncancelled 1 cancelled
+json ${R}__commits__${H}__check-runs.json 'd["check_runs"][0].update(conclusion="cancelled")'
+if EVENT_RUN=42 prepare_rerun >/dev/null && ! reran && ! grep -qs 'rerun-failed-jobs' log; then
+  echo "ok   rerun: a cancelled job is not rerun"
+else echo "FAIL rerun of a cancelled job"; fail=1; fi
 # Nothing is rerun unless the gate says checks failed, or when the pull request is gone.
 base rerunok; lookup "$H"
 if EVENT_RUN=42 prepare_rerun >/dev/null && ! reran && [ ! -e log ]; then
