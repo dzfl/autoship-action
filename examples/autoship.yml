@@ -38,15 +38,17 @@ jobs:
           # related_token: ${{ secrets.DEPS_READ_TOKEN }}             # read token for .github/related-repos
 
   # Rerun: a review or test workflow failed on a branch opened by autoship. Rerun its failed jobs once (first attempt
-  # only). This is the only job with actions: write; it runs no Claude and checks out no code. Without this job
-  # (and "needs: rerun" below), nothing is rerun and Claude looks at every failure.
+  # only). This is the only job with actions: write; it runs no Claude and checks out no code. It runs on a GitHub-hosted
+  # runner, not on the runner Claude uses: a runner that keeps its files between jobs would let something Claude left
+  # behind use this job's token. Without this job (and "needs: rerun" below), nothing is rerun and Claude looks at
+  # every failure.
   rerun:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
       startsWith(github.event.workflow_run.head_branch, 'claude/') &&
       github.event.workflow_run.conclusion == 'failure'
-    runs-on: [self-hosted] # EDIT: same as above
+    runs-on: ubuntu-latest # EDIT only if you cannot use GitHub-hosted runners: then a runner that shares nothing with the runner Claude uses (another label on the same machine is not enough)
     timeout-minutes: 5
     outputs:
       reran: ${{ steps.autoship.outputs.reran }}
@@ -93,13 +95,15 @@ jobs:
 
   # Check: build or steward did not finish (it failed, timed out or was cancelled). Tell a person on the issue and add the
   # hold label, so the issue does not stop silently. Runs outside Claude, and only when one of them did not finish.
+  # It runs on a GitHub-hosted runner for the same reason as the rerun job (it has write permissions), and so that it
+  # still runs when your own runner is what broke.
   check:
     needs: [build, steward]
     if: >-
       always() &&
       (needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
       needs.steward.result == 'failure' || needs.steward.result == 'cancelled')
-    runs-on: [self-hosted] # EDIT: same as above, or ubuntu-latest (it then still runs when your own runner is what broke)
+    runs-on: ubuntu-latest # EDIT only if you cannot use GitHub-hosted runners: same as the rerun job
     timeout-minutes: 5
     permissions:
       issues: write # comment on the issue and change its labels

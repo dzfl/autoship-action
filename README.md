@@ -41,9 +41,19 @@ listed in the [releases](../../releases).
 
 1. Install the [Claude GitHub App](https://github.com/apps/claude) on the repository and add the secret
    `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
-2. On a self-hosted runner, make sure `gh` is on the PATH. Copy [`examples/autoship.yml`](examples/autoship.yml) and [`examples/review.yml`](examples/review.yml) to
-   `.github/workflows/`, and edit the lines marked `EDIT` (runner, workflow names). A self-hosted runner is recommended:
-   jobs can be long, and it does not use hosted minutes.
+2. Copy [`examples/autoship.yml`](examples/autoship.yml) and [`examples/review.yml`](examples/review.yml) to
+   `.github/workflows/`, and edit the lines marked `EDIT` (runner, workflow names).
+   - For the jobs that run Claude (`build`, `steward` and the review), a self-hosted runner is recommended: jobs can be
+     long, and it does not use hosted minutes. Make sure `gh` is on its PATH.
+   - The jobs that do not run Claude (`rerun`, `check`) run on `ubuntu-latest` in the example. They have write
+     permissions (`rerun`: `actions: write`; `check`: issues and pull requests), and a runner that keeps its files
+     between jobs would let something Claude left behind use them. In a private repository they use hosted minutes;
+     they are short, and run only when a review or test failed (`rerun`) or when build or steward did not finish (`check`).
+   - If you cannot use GitHub-hosted runners, set `jobs.rerun.runs-on` and `jobs.check.runs-on` in your workflow to a
+     runner that shares nothing with the runner Claude uses: another machine, or an environment that is created fresh
+     for each job. Another label on the same machine and user account does not separate them. The `rerun` job prints a
+     warning whenever it runs on a self-hosted runner; it cannot tell the two kinds apart, so ignore the warning if
+     yours is created fresh for each job.
 3. Add this line to `AGENTS.md` if autoship may merge on its own (without it, autoship stops before merging and asks you):
    ```
    - autoship-merge: allow

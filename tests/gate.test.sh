@@ -175,6 +175,15 @@ base rerungone; echo '[]' >"$branch_lookup"
 if EVENT_RUN=42 prepare_rerun >/dev/null && ! reran && [ ! -e log ]; then
   echo "ok   rerun: nothing happens when the pull request is gone"
 else echo "FAIL rerun without a pull request"; fail=1; fi
+# The rerun job has actions: write, so it warns when it runs where an earlier job may have left something behind.
+base rerunself; echo '[]' >"$branch_lookup"
+if RUNNER_KIND=self-hosted prepare_rerun | grep -q '^::warning title=[^:]*::.*actions: write'; then
+  echo "ok   rerun: warns on a self-hosted runner"
+else echo "FAIL no warning on a self-hosted runner"; fail=1; fi
+base rerunhosted; echo '[]' >"$branch_lookup"
+if ! RUNNER_KIND=github-hosted prepare_rerun | grep -q '^::warning'; then
+  echo "ok   rerun: does not warn on a GitHub-hosted runner"
+else echo "FAIL warning on a GitHub-hosted runner"; fail=1; fi
 # The steward job itself never reruns: it has no actions: write, and Claude looks at what is left.
 rerun_case stewardfail 1; git init -q
 if EVENT_RUN=42 prepare_steward >/dev/null && grep -qx 'run=1' "$GITHUB_OUTPUT" && ! grep -qs 'rerun-failed-jobs' log; then

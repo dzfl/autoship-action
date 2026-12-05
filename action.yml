@@ -90,6 +90,7 @@ runs:
         EVENT_HEAD: ${{ github.event.workflow_run.head_sha }}
         EVENT_RUN: ${{ github.event.workflow_run.id }}
         BRANCH: ${{ github.event.workflow_run.head_branch }}
+        RUNNER_KIND: ${{ runner.environment }}
         AUTOSHIP_MODEL: ${{ inputs.model }}
         AUTOSHIP_LABEL: ${{ inputs.label }}
         AUTOSHIP_HOLD_LABEL: ${{ inputs.hold_label }}
