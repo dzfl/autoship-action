@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# Prepares one autoship job before Claude runs. Called by action.yml from the repository's working folder.
-# Links this action at .autoship so Claude can run .autoship/bin/next.sh.
+# Prepares one autoship job before Claude runs. Called by action.yml from the repository's working folder (rerun needs
+# no checkout). Links this action at .autoship so Claude can run .autoship/bin/next.sh.
 #
 # Usage:
 #   bin/prepare.sh build   <issue number>   build job (an issue got the go label)
+#   bin/prepare.sh rerun   <branch>         rerun job (a review or test workflow failed on a branch); Claude never runs
 #   bin/prepare.sh steward <branch>         steward job (a review or test workflow finished on a branch)
-# Needs GH_TOKEN (the workflow's GITHUB_TOKEN) and GITHUB_REPOSITORY. EVENT_HEAD (steward) is the head SHA of the event
-# that started the job; the gate waits when the pull request has moved on from it. EVENT_RUN (steward) is the id of the
-# workflow run whose end started the job. Writes to $GITHUB_OUTPUT:
+# Needs GH_TOKEN (the workflow's GITHUB_TOKEN) and GITHUB_REPOSITORY. EVENT_HEAD (rerun, steward) is the head SHA of the
+# event that started the job; the gate waits when the pull request has moved on from it. EVENT_RUN (rerun) is the id of
+# the workflow run whose end started the job. Writes to $GITHUB_OUTPUT:
 #   run=1         Claude should run (otherwise the job ends here)
 #   prompt        the prompt for Claude
 #   claude_args   the arguments for Claude Code (model and allowed tools)
-#   pr, result, head   (steward) the pull request, the gate's line, the commit the gate checked
-# When the gate says checks failed and the failed jobs of the run EVENT_RUN are on their first attempt, the steward reruns
-# them once with GH_TOKEN (needs actions: write) and Claude does not run; the rerun starts the steward again when it finishes.
+#   pr, result, head   (rerun, steward) the pull request, the gate's line, the commit the gate checked
+#   reran=true    (rerun) the failed jobs of the run EVENT_RUN were rerun; the steward job should not run for this event
+# The rerun is the only step that needs actions: write, so it has a job of its own: Claude's environment gets the token of
+# the job it runs in, and a job with Claude must not carry that permission.
 #
 # Settings (environment variables; defaults in brackets):
 #   AUTOSHIP_MODEL         model for Claude [opus]
@@ -24,8 +26,8 @@
 #   plus the gate's settings (bin/gate.sh)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd -P)
-mode=${1:?usage: prepare.sh build|steward <issue number|branch>}
-arg=${2:?usage: prepare.sh build|steward <issue number|branch>}
+mode=${1:?usage: prepare.sh build|rerun|steward <issue number|branch>}
+arg=${2:?usage: prepare.sh build|rerun|steward <issue number|branch>}
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 out=${GITHUB_OUTPUT:-/dev/stdout}
 model=${AUTOSHIP_MODEL:-opus}
@@ -75,10 +77,27 @@ build() {
   put claude_args "--model $model --allowedTools \"Bash(gh pr create:*),$common_tools\""
 }
 
+# Find the open pull request of <branch> and run the gate on it. Sets pr, head and line (the gate's line); pr is empty
+# when there is no open pull request.
+inspect() { # <branch>
+  local snapshot rc=0 gate
+  snapshot=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$1" --jq '.[] | [.number, .head.sha] | @tsv')
+  IFS=$'\t' read -r pr head <<<"$snapshot"
+  [ -n "$pr" ] || { echo "No open pull request for $1 (already merged or closed)."; return 0; }
+  [ -n "$head" ] || { echo "Missing head SHA for pull request $pr" >&2; return 1; }
+  gate=$(bash "$here/bin/gate.sh" "$repo" "$pr" "$head" "${EVENT_HEAD:-}" 2>&1) || rc=$?
+  echo "$gate"
+  line=$(grep -E '^(ok|wait|refuse|error):' <<<"$gate" | tail -n1)
+  [ -n "$line" ] || line="error: the gate printed no result (exit code $rc)"
+  { echo "pr=$pr"; echo "head=$head"; } >>"$out"
+  put result "$line"
+}
+
 # Rerun the failed jobs of the run that started this job (EVENT_RUN), once. Only that run is rerun: its end is known to
-# start the steward again, while a run of a workflow that autoship.yml does not list would end without anyone looking.
-# Succeeds only when that run has failed jobs, all on their first attempt, and the rerun started; otherwise Claude looks
-# at the failure (a second failure, a failure in another run, a check that is not an Actions job, or no permission).
+# start autoship again, while a run of a workflow that autoship.yml does not list would end without anyone looking.
+# Succeeds only when that run has failed jobs, all on their first attempt, and the rerun started; otherwise the steward
+# job goes on and Claude looks at the failure (a second failure, a failure in another run, a check that is not an Actions
+# job, or no permission).
 rerun_once() {
   local jobs job info run attempt mine=""
   [ -n "${EVENT_RUN:-}" ] || return 1
@@ -91,24 +110,22 @@ rerun_once() {
     mine=1
   done
   [ -n "$mine" ] || return 1
-  gh api -X POST "repos/$repo/actions/runs/$EVENT_RUN/rerun-failed-jobs" --silent || { echo "Could not rerun run $EVENT_RUN; Claude looks at the failure."; return 1; }
-  echo "Reran the failed jobs of run $EVENT_RUN once; this job starts again when they finish."
+  gh api -X POST "repos/$repo/actions/runs/$EVENT_RUN/rerun-failed-jobs" --silent || { echo "Could not rerun run $EVENT_RUN; the steward job goes on."; return 1; }
+  echo "Reran the failed jobs of run $EVENT_RUN once; autoship starts again when they finish."
+}
+
+rerun() {
+  local pr="" head="" line=""
+  inspect "$1"
+  [[ $line == "refuse: checks failed ("* ]] || { echo "Nothing to rerun."; return 0; }
+  if rerun_once; then echo reran=true >>"$out"; fi
 }
 
 steward() {
-  local branch=$1 snapshot pr rc=0 gate line head
-  snapshot=$(gh api "repos/$repo/pulls?state=open&head=${repo%%/*}:$branch" --jq '.[] | [.number, .head.sha] | @tsv')
-  IFS=$'\t' read -r pr head <<<"$snapshot"
-  [ -n "$pr" ] || { echo "No open pull request for $branch (already merged or closed)."; return 0; }
-  [ -n "$head" ] || { echo "Missing head SHA for pull request $pr" >&2; return 1; }
-  gate=$(bash "$here/bin/gate.sh" "$repo" "$pr" "$head" "${EVENT_HEAD:-}" 2>&1) || rc=$?
-  echo "$gate"
-  line=$(grep -E '^(ok|wait|refuse|error):' <<<"$gate" | tail -n1)
-  [ -n "$line" ] || line="error: the gate printed no result (exit code $rc)"
-  { echo "pr=$pr"; echo "head=$head"; } >>"$out"
-  put result "$line"
+  local pr="" head="" line=""
+  inspect "$1"
+  [ -n "$pr" ] || return 0
   [[ $line != wait:* ]] || { echo "Waiting; this job starts again when the next review or test finishes."; return 0; }
-  if [[ $line == "refuse: checks failed ("* ]] && rerun_once; then return 0; fi
   setup_workspace
   echo run=1 >>"$out"
   put prompt "$(render "$here/prompts/steward.md" PR="$pr" REPO="$repo" RESULT="$line" HEAD="$head" NOTIFY="$notify" LABEL="$label" HOLD_LABEL="$hold" REVIEW_BOT="${AUTOSHIP_REVIEW_BOT:-claude[bot]}")"
@@ -117,6 +134,7 @@ steward() {
 
 case $mode in
   build) build "$arg" ;;
+  rerun) rerun "$arg" ;;
   steward) steward "$arg" ;;
-  *) echo "usage: prepare.sh build|steward <issue number|branch>" >&2; exit 64 ;;
+  *) echo "usage: prepare.sh build|rerun|steward <issue number|branch>" >&2; exit 64 ;;
 esac

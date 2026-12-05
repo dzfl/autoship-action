@@ -10,9 +10,9 @@ fixes failing tests, merges when it is safe, and reports back on the issue. Ever
 issue + label "claude"
   └─ build    Claude implements the issue and opens a pull request
        └─ your review workflow (/code-review) and test workflow run
+            ├─ rerun    a failed test (first time) → reruns the failed jobs of that workflow run once, without Claude
             └─ steward  the gate checks the pull request (outside Claude), then Claude
                           ok      → merges and reports on the issue
-                          failed test (first time) → reruns the failed jobs of that workflow run once, without Claude
                           Important finding / failed test again → fixes and pushes (up to 4 commits), and the loop repeats
                           anything else → stops and mentions you on the issue (label "needs-you")
   └─ check    only when build or steward did not finish (failed, timed out, cancelled): mentions you on the issue
@@ -62,11 +62,11 @@ files before trying it.
 
 ## Settings
 
-Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
+Inputs of `dzfl/autoship-action` (set them with `with:` in every job):
 
 | Input | Default | Meaning |
 |---|---|---|
-| `job` | (required) | `build`, `steward` or `check` |
+| `job` | (required) | `build`, `rerun`, `steward` or `check` |
 | `claude_code_oauth_token` | (required for `build` and `steward`) | Claude Code OAuth token |
 | `result` | none | `check` only: the result of the build or steward job (`needs.<job>.result`) |
 | `checked_head` | none | `check` only: pass the steward job’s `checked_head` output as shown in the example workflow. If the output is missing and the PR head differs from the event, the check only comments; if it is missing and the pull request is already merged or closed, the check says nothing (that job stopped before the gate ran). |
@@ -78,7 +78,7 @@ Inputs of `dzfl/autoship-action` (set them with `with:` in both jobs):
 | `hold_label` | `needs-you` | label that means "waiting for a person" |
 | `notify` | the repository owner | who to mention when autoship stops |
 | `related_token` | none | read token to clone the repositories listed in `.github/related-repos` into `~/repos/<name>` |
-| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate, rerunning failed jobs once, the check). Rerunning needs `actions: write` |
+| `github_token` | `github.token` | token used outside Claude (finding pull requests, the gate, rerunning failed jobs once, the check). Only the `rerun` job needs `actions: write`; it has a job of its own because Claude's environment gets the token of the job it runs in |
 
 Claude writes in the language the issue is written in.
 
