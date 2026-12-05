@@ -37,24 +37,47 @@ jobs:
           # merge_marker: '^(- )?autoship-merge: allow[[:space:]]*$' # the line in AGENTS.md that allows automatic merging
           # related_token: ${{ secrets.DEPS_READ_TOKEN }}             # read token for .github/related-repos
 
-  # Steward: a review or test workflow finished on a branch opened by autoship. Run the gate, then merge, fix or stop.
-  steward:
+  # Rerun: a review or test workflow failed on a branch opened by autoship. Rerun its failed jobs once (first attempt
+  # only). This is the only job with actions: write; it runs no Claude and checks out no code. Without this job
+  # (and "needs: rerun" below), nothing is rerun and Claude looks at every failure.
+  rerun:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
-      startsWith(github.event.workflow_run.head_branch, 'claude/')
+      startsWith(github.event.workflow_run.head_branch, 'claude/') &&
+      github.event.workflow_run.conclusion != 'success'
     runs-on: [self-hosted] # EDIT: same as above
-    timeout-minutes: 60
+    timeout-minutes: 5
     outputs:
-      checked_head: ${{ steps.autoship.outputs.checked_head }}
-    permissions: # the workflow's permissions plus actions: write (a job-level block does not inherit the workflow's)
+      reran: ${{ steps.autoship.outputs.reran }}
+    permissions: # a job-level block replaces the workflow's permissions
       contents: read
       pull-requests: read
       issues: read
       checks: read
       statuses: read
-      id-token: write
-      actions: write # rerun failed jobs once, outside Claude (with read only, Claude looks at every failure)
+      actions: write # rerun the failed jobs
+    steps:
+      - uses: dzfl/autoship-action@v1
+        id: autoship
+        with:
+          job: rerun
+          # merge_marker: '^(- )?autoship-merge: allow[[:space:]]*$' # give rerun the same gate settings as steward
+
+  # Steward: a review or test workflow finished on a branch opened by autoship. Run the gate, then merge, fix or stop.
+  # It does not run when the rerun job has just rerun the failed jobs; their end starts it again.
+  steward:
+    needs: rerun
+    if: >-
+      !cancelled() &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'claude/') &&
+      needs.rerun.outputs.reran != 'true'
+    runs-on: [self-hosted] # EDIT: same as above
+    timeout-minutes: 60
+    outputs:
+      checked_head: ${{ steps.autoship.outputs.checked_head }}
     concurrency:
       group: autoship-pr-${{ github.event.workflow_run.head_branch }}
     steps:

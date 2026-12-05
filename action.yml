@@ -7,7 +7,7 @@ branding:
 
 inputs:
   job:
-    description: "build (an issue got the go label), steward (a review or test workflow finished on an autoship branch) or check (build or steward did not finish; tell a person)"
+    description: "build (an issue got the go label), rerun (a review or test workflow failed on an autoship branch; rerun its failed jobs once, without Claude), steward (a review or test workflow finished on an autoship branch) or check (build or steward did not finish; tell a person)"
     required: true
   claude_code_oauth_token:
     description: "Claude Code OAuth token (`claude setup-token`). Needed for build and steward"
@@ -19,7 +19,7 @@ inputs:
     description: "check only: checked_head output of the steward job"
     default: ""
   github_token:
-    description: "The workflow's token. Used outside Claude to find pull requests, run the gate (it needs checks:read), rerun failed jobs once in the steward job (actions:write; without it Claude looks at every failure) and, in the check job, to comment and change labels (issues:write, pull-requests:write, actions:read)"
+    description: "The workflow's token. Used outside Claude to find pull requests, run the gate (it needs checks:read), rerun failed jobs once in the rerun job (actions:write) and, in the check job, to comment and change labels (issues:write, pull-requests:write, actions:read)"
     default: ${{ github.token }}
   model:
     description: "Model for Claude"
@@ -50,6 +50,9 @@ outputs:
   checked_head:
     description: "Pull request head passed to the steward gate"
     value: ${{ steps.prep.outputs.head }}
+  reran:
+    description: "rerun only: true when the failed jobs were rerun (the steward job should then not run for this event)"
+    value: ${{ steps.prep.outputs.reran }}
 
 runs:
   using: composite
@@ -99,8 +102,9 @@ runs:
         [ -n "$AUTOSHIP_NOTIFY" ] || unset AUTOSHIP_NOTIFY
         case $JOB in
           build) bash "$GITHUB_ACTION_PATH/bin/prepare.sh" build "$ISSUE" ;;
+          rerun) bash "$GITHUB_ACTION_PATH/bin/prepare.sh" rerun "$BRANCH" ;;
           steward) bash "$GITHUB_ACTION_PATH/bin/prepare.sh" steward "$BRANCH" ;;
-          *) echo "job must be build or steward (got: $JOB)" >&2; exit 64 ;;
+          *) echo "job must be build, rerun, steward or check (got: $JOB)" >&2; exit 64 ;;
         esac
     # Projects with .node-version get Node, so Claude can run their tests
     - uses: actions/setup-node@v4

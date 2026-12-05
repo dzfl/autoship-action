@@ -12,9 +12,9 @@ issue にラベルを付けると、Claude が最後まで進めます。実装�
 issue + ラベル "claude"
   └─ build    Claude が issue を実装し、pull request を開く
        └─ あなたのレビューのワークフロー（/code-review）とテストのワークフローが動く
+            ├─ rerun    テストの失敗（1 回目） → そのワークフローの実行の失敗したジョブを 1 回だけ再実行する（Claude は動かない）
             └─ steward  ゲートが pull request を確かめ（Claude の外で）、そのあと Claude が
                           ok      → マージして issue に報告する
-                          テストの失敗（1 回目） → そのワークフローの実行の失敗したジョブを 1 回だけ再実行する（Claude は動かない）
                           Important の指摘 / テストの再度の失敗 → 直して push する（4 コミットまで）。これを繰り返す
                           それ以外 → 止まって、issue であなたに知らせる（ラベル "needs-you"）
   └─ check    build か steward が終わらなかったとき（失敗・時間切れ・取り消し）だけ動き、issue であなたに知らせる
@@ -68,7 +68,7 @@ Claude のトークン（`claude[bot]`）は、内容が既定のブランチと
 
 | 入力 | 既定 | 意味 |
 |---|---|---|
-| `job` | （必須） | `build`、`steward`、`check` のどれか |
+| `job` | （必須） | `build`、`rerun`、`steward`、`check` のどれか |
 | `claude_code_oauth_token` | （`build` と `steward` で必須） | Claude Code の OAuth トークン |
 | `result` | なし | `check` だけ: build か steward のジョブの結果（`needs.<job>.result`） |
 | `checked_head` | なし | `check` だけ: 見本のワークフローのとおり、steward のジョブの出力 `checked_head` を渡します。出力が無く、PR の先頭がきっかけのコミットと違うとき、check はコメントだけをします。出力が無く、PR がすでにマージされているか閉じられているときは、何も書きません（そのジョブはゲートの前で止まっています）。 |
@@ -80,7 +80,7 @@ Claude のトークン（`claude[bot]`）は、内容が既定のブランチと
 | `hold_label` | `needs-you` | 「人を待っている」を表すラベル |
 | `notify` | リポジトリの所有者 | autoship が止まったときに宛名にする相手 |
 | `related_token` | なし | `.github/related-repos` に書いたリポジトリを `~/repos/<name>` に取ってくるための読み取り用トークン |
-| `github_token` | `github.token` | Claude の外で使うトークン（pull request を探す、ゲート、失敗したジョブの 1 回だけの再実行、check）。再実行には `actions: write` が要る |
+| `github_token` | `github.token` | Claude の外で使うトークン（pull request を探す、ゲート、失敗したジョブの 1 回だけの再実行、check）。`actions: write` が要るのは `rerun` のジョブだけです。Claude の環境には、Claude が動くジョブのトークンが渡るので、再実行は別のジョブにしています |
 
 Claude は、issue が書かれている言語で書きます。
 
