@@ -43,9 +43,18 @@ autoship は GitHub Action です。版を固定して使ってください（`@
 
 1. リポジトリに [Claude GitHub App](https://github.com/apps/claude) を入れ、シークレット
    `CLAUDE_CODE_OAUTH_TOKEN` を登録します（`claude setup-token`）。
-2. 自前のランナーでは、`gh` が PATH にあることを確かめます。[`examples/autoship.yml`](examples/autoship.yml) と [`examples/review.yml`](examples/review.yml) を
-   `.github/workflows/` に写し、`EDIT` と書かれた行（ランナー、ワークフローの名前）を直します。自前のランナーをおすすめします。
-   ジョブが長くなることがあり、GitHub 提供のランナーの実行時間も使わないためです。
+2. [`examples/autoship.yml`](examples/autoship.yml) と [`examples/review.yml`](examples/review.yml) を
+   `.github/workflows/` に写し、`EDIT` と書かれた行（ランナー、ワークフローの名前）を直します。
+   - Claude が動くジョブ（`build`、`steward`、レビュー）には、自前のランナーをおすすめします。ジョブが長くなることがあり、
+     GitHub 提供のランナーの実行時間も使わないためです。`gh` が PATH にあることを確かめてください。
+   - Claude が動かないジョブ（`rerun`、`check`）は、見本では `ubuntu-latest` で動きます。この 2 つは書き込みの権限
+     （`rerun` は `actions: write`、`check` は issue と pull request）を持ちます。ジョブのあいだでファイルが残るランナーでは、
+     Claude が残したものがその権限を使えてしまうためです。非公開のリポジトリでは GitHub 提供のランナーの実行時間を使います。
+     どちらも短く、動くのはレビューかテストが失敗したとき（`rerun`）と、build か steward が終わらなかったとき（`check`）だけです。
+   - GitHub 提供のランナーを使えない場合は、あなたのワークフローの `jobs.rerun.runs-on` と `jobs.check.runs-on` に、
+     Claude のランナーと何も共有しないランナーを指定します。別のマシンか、ジョブごとに作り直される環境です。同じマシンの
+     同じユーザーで動くランナーは、ラベルが違っても分離になりません。`rerun` のジョブは、自前のランナーで動くと必ず警告を
+     出します。2 種類を見分けられないので、ジョブごとに作り直されるランナーなら、警告は無視してかまいません。
 3. autoship が自分でマージしてよいなら、`AGENTS.md` に次の行を足します（無ければ、autoship はマージの前で止まってあなたに尋ねます）。
    ```
    - autoship-merge: allow

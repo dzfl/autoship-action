@@ -8,7 +8,8 @@
 #   bin/prepare.sh steward <branch>         steward job (a review or test workflow finished on a branch)
 # Needs GH_TOKEN (the workflow's GITHUB_TOKEN) and GITHUB_REPOSITORY. EVENT_HEAD (rerun, steward) is the head SHA of the
 # event that started the job; the gate waits when the pull request has moved on from it. EVENT_RUN (rerun) is the id of
-# the workflow run whose end started the job. Writes to $GITHUB_OUTPUT:
+# the workflow run whose end started the job. RUNNER_KIND (rerun) is where the job runs: github-hosted or self-hosted.
+# Writes to $GITHUB_OUTPUT:
 #   run=1         Claude should run (otherwise the job ends here)
 #   prompt        the prompt for Claude
 #   claude_args   the arguments for Claude Code (model and allowed tools)
@@ -115,8 +116,13 @@ rerun_once() {
   echo "Reran the failed jobs of run $EVENT_RUN once; autoship starts again when they finish."
 }
 
+# This job's token has actions: write. A runner that keeps its files between jobs hands that token to whatever an earlier
+# job left behind (for example a gh placed first on the PATH by a job that ran Claude), and nothing in this script can
+# prevent that: the token reaches the runner before the script starts. So the job only warns. A self-hosted runner that
+# is created fresh for each job is safe, but looks the same from here.
 rerun() {
   local pr="" head="" line=""
+  [ "${RUNNER_KIND:-}" != self-hosted ] || echo "::warning title=autoship rerun job on a self-hosted runner::This job has actions: write. If this runner keeps its files between jobs and also runs the jobs with Claude, something left behind by Claude can use that permission. Set runs-on of the rerun job to ubuntu-latest, or to a runner that shares nothing with the runner Claude uses (see \"Set up a repository\" in the README of autoship-action)."
   inspect "$1"
   [[ $line == "refuse: checks failed ("* ]] || { echo "Nothing to rerun."; return 0; }
   if rerun_once; then echo reran=true >>"$out"; fi
